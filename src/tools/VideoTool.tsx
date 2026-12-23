@@ -1,0 +1,745 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  Eye,
+  FileVideo,
+  Loader2,
+  Lock,
+  RotateCw,
+  Scissors,
+  Settings2,
+  Trash2,
+  Video,
+  X,
+  Zap,
+} from 'lucide-react';
+import { DropZone } from '../components/DropZone';
+import { Highlights } from '../components/Highlights';
+import { Chips, Field, Select, ToggleRow } from '../components/controls';
+import { CompareModal } from '../components/CompareModal';
+import { toast } from '../lib/toast';
+import { baseName, downloadBlob, formatBytes, formatDuration, savedPercent, uid } from '../lib/format';
+import { makeZip } from '../lib/zip';
+import { loadSettings, saveSettings } from '../lib/persist';
+import {
+  CancelledError,
+  DEFAULT_VIDEO_SETTINGS,
+  FORMAT_LABELS,
+  QUALITY_PRESETS,
+  RESOLUTIONS,
+  compressVideo,
+  detectCapabilities,
+  hasWebCodecs,
+  isVideoFile,
+  outputExtension,
+  probeVideo,
+  videoThumbnail,
+  type Capabilities,
+  type OutputFormat,
+  type VideoInfo,
+  type VideoSettings,
+} from './video/engine';
+
+const STORAGE_KEY = 'ember-video-settings-v1';
+const TARGET_PRESETS = [
+  { label: 'دیسکورد ۲۰MB', value: 20 },
+  { label: 'ایمیل ۲۵MB', value: 25 },
+  { label: 'واتساپ ۱۶MB', value: 16 },
+  { label: 'تلگرام ۱۰MB', value: 10 },
+];
+
+type JobStatus = 'ready' | 'running' | 'done' | 'error' | 'cancelled';
+
+interface Job {
+  id: string;
+  file: File;
+  url: string;
+  thumb: string | null;
+  info?: VideoInfo;
+  status: JobStatus;
+  percent: number;
+  error?: string;
+  result?: {
+    blob: Blob;
+    url: string;
+    width: number;
+    height: number;
+    fits?: boolean;
+    scaledDown?: boolean;
+    format: OutputFormat;
+  };
+  trimStart?: number;
+  trimEnd?: number;
+  rotate: 0 | 90 | 180 | 270;
+  expanded?: boolean;
+}
+
+function errorText(error: unknown): string {
+  const message = error instanceof Error ? error.message : 'فشرده‌سازی ناموفق بود.';
+  if (/Unsupported codec type/i.test(message)) {
+    return 'این مرورگر کدک صدای انتخاب‌شده را ندارد. گزینهٔ «بدون صدا» را بزن یا فرمت WebM (Opus) را امتحان کن.';
+  }
+  if (/encode|encoder|not supported|unsupported/i.test(message)) {
+    return 'مرورگر یا سخت‌افزار شما از این کدک پشتیبانی نمی‌کند. فرمت WebM (VP9) را امتحان کنید.';
+  }
+  if (/exceeded maximum size|ArrayBuffer/i.test(message)) {
+    return 'حجم خروجی از حد مرورگر بیشتر شد. رزولوشن یا حجم هدف را کمتر کنید.';
+  }
+  return message;
+}
+
+export default function VideoTool() {
+  const [settings, setSettings] = useState<VideoSettings>(() => loadSettings(STORAGE_KEY, DEFAULT_VIDEO_SETTINGS));
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [caps, setCaps] = useState<Capabilities | null>(null);
+  const [running, setRunning] = useState(false);
+  const [compareId, setCompareId] = useState<string | null>(null);
+
+  const abortRef = useRef(new Map<string, AbortController>());
+  const settingsRef = useRef(settings);
+  const filesRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    settingsRef.current = settings;
+    saveSettings(STORAGE_KEY, settings);
+  }, [settings]);
+
+  useEffect(() => {
+    const controllers = abortRef.current;
+    return () => {
+      for (const c of controllers.values()) c.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hasWebCodecs()) {
+      setCaps({ supported: false, formats: [], hardware: false, audio: { aac: false, opus: false } });
+      return;
+    }
+    let alive = true;
+    detectCapabilities()
+      .then((result) => {
+        if (!alive) return;
+        setCaps(result);
+        if (!result.supported) return;
+        setSettings((s) => {
+          const format = result.formats.includes(s.format) ? s.format : result.formats[0];
+          let audio = s.audio;
+          if (format === 'webm') {
+            if (!result.audio.opus) audio = 'none';
+            else if (audio === 'aac') audio = 'opus';
+          } else if (!result.audio.aac && audio === 'aac') {
+            audio = 'none';
+          }
+          return { ...s, format, audio };
+        });
+      })
+      .catch(() => alive && setCaps({ supported: false, formats: [], hardware: false, audio: { aac: false, opus: false } }));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  function update(id: string, patch: Partial<Job>) {
+    setJobs((prev) => prev.map((job) => (job.id === id ? { ...job, ...patch } : job)));
+  }
+
+  async function addFiles(files: File[]) {
+    const accepted = files.filter(isVideoFile);
+    const rejected = files.length - accepted.length;
+    if (rejected > 0) toast.err(`${rejected} فایل پشتیبانی نمی‌شود. فقط MP4، WebM، MOV و MKV.`);
+    if (accepted.length === 0) return;
+
+    const created: Job[] = accepted.map((file) => ({
+      id: uid(),
+      file,
+      url: URL.createObjectURL(file),
+      thumb: null,
+      status: 'ready',
+      percent: 0,
+      rotate: 0,
+    }));
+    setJobs((prev) => [...prev, ...created]);
+
+    for (const job of created) {
+      probeVideo(job.file)
+        .then((info) => update(job.id, { info }))
+        .catch(() => {
+          /* the error surfaces when compression starts */
+        });
+      videoThumbnail(job.file).then((thumb) => {
+        if (thumb) update(job.id, { thumb });
+      });
+    }
+  }
+
+  function patchSettings(patch: Partial<VideoSettings>) {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      if (patch.format) next.audio = patch.format === 'webm' ? 'opus' : patch.audio === 'none' ? 'none' : 'aac';
+      return next;
+    });
+  }
+
+  function pendingJobs(): Job[] {
+    return jobs.filter((job) => job.status === 'ready' || job.status === 'cancelled' || job.status === 'error');
+  }
+
+  async function startAll() {
+    if (running) return;
+    if (!hasWebCodecs() || !caps?.supported) {
+      toast.err('مرورگر شما از فشرده‌سازی ویدیو پشتیبانی نمی‌کند. از Chrome، Edge یا Safari 16.4 به بعد استفاده کنید.');
+      return;
+    }
+    const queue = pendingJobs();
+    if (queue.length === 0) {
+      toast.info('ویدیویی برای فشرده‌سازی نیست.');
+      return;
+    }
+
+    setRunning(true);
+    for (const queued of queue) {
+      const controller = new AbortController();
+      abortRef.current.set(queued.id, controller);
+      update(queued.id, { status: 'running', percent: 0, error: undefined, result: undefined });
+
+      try {
+        let info = queued.info;
+        if (!info || !info.width) {
+          info = await probeVideo(queued.file);
+          update(queued.id, { info });
+        }
+        const result = await compressVideo(
+          queued.file,
+          info,
+          settingsRef.current,
+          (progress) => update(queued.id, { percent: progress.percent }),
+          controller.signal,
+          { trimStart: queued.trimStart, trimEnd: queued.trimEnd, rotate: queued.rotate },
+        );
+        const url = URL.createObjectURL(result.blob);
+        update(queued.id, {
+          status: 'done',
+          percent: 100,
+          result: {
+            blob: result.blob,
+            url,
+            width: result.width,
+            height: result.height,
+            fits: result.fits,
+            scaledDown: result.scaledDown,
+            format: settingsRef.current.format,
+          },
+        });
+      } catch (error) {
+        if (error instanceof CancelledError || controller.signal.aborted) {
+          update(queued.id, { status: 'cancelled', percent: 0 });
+        } else {
+          update(queued.id, { status: 'error', error: errorText(error), percent: 0 });
+        }
+      } finally {
+        abortRef.current.delete(queued.id);
+      }
+    }
+    setRunning(false);
+  }
+
+  function cancelJob(id: string) {
+    abortRef.current.get(id)?.abort();
+  }
+
+  function removeJob(id: string) {
+    abortRef.current.get(id)?.abort();
+    setJobs((prev) => {
+      const job = prev.find((j) => j.id === id);
+      if (job) {
+        URL.revokeObjectURL(job.url);
+        if (job.result) URL.revokeObjectURL(job.result.url);
+      }
+      return prev.filter((j) => j.id !== id);
+    });
+  }
+
+  function clearAll() {
+    for (const c of abortRef.current.values()) c.abort();
+    for (const job of jobs) {
+      URL.revokeObjectURL(job.url);
+      if (job.result) URL.revokeObjectURL(job.result.url);
+    }
+    setJobs([]);
+  }
+
+  function downloadJob(job: Job) {
+    if (!job.result) return;
+    const name = `${baseName(job.file.name)}-ember.${outputExtension(job.result.format)}`;
+    downloadBlob(job.result.blob, name);
+  }
+
+  async function downloadAll() {
+    const done = jobs.filter((j) => j.status === 'done' && j.result);
+    if (done.length === 0) return;
+    if (done.length === 1) return downloadJob(done[0]);
+    const entries = done.map((job) => ({
+      name: `${baseName(job.file.name)}-ember.${outputExtension(job.result!.format)}`,
+      data: job.result!.blob,
+    }));
+    const zip = await makeZip(entries, 'ember-videos');
+    downloadBlob(zip, 'ember-videos.zip');
+    toast.ok(`${done.length} ویدیو در یک فایل ZIP دانلود شد.`);
+  }
+
+  const doneJobs = jobs.filter((j) => j.status === 'done' && j.result);
+  const totalSaved = doneJobs.reduce((sum, j) => sum + Math.max(0, j.file.size - j.result!.blob.size), 0);
+  const totalBefore = doneJobs.reduce((sum, j) => sum + j.file.size, 0);
+  const toRun = pendingJobs().length;
+  const compareJob = jobs.find((j) => j.id === compareId && j.result);
+  const hasFiles = jobs.length > 0;
+
+  const settingsPanel = (
+    <div className="panel settings">
+      <div className="panel-head">
+        <div className="panel-title">
+          <Settings2 size={16} /> تنظیمات فشرده‌سازی
+        </div>
+      </div>
+      <div className="panel-body">
+        <Field
+          label="کیفیت"
+          value={QUALITY_PRESETS.find((q) => q.value === settings.quality)?.label}
+          hint={
+            settings.targetMB
+              ? 'با تعیین حجم هدف، کیفیت به‌صورت خودکار انتخاب می‌شود.'
+              : QUALITY_PRESETS.find((q) => q.value === settings.quality)?.desc
+          }
+        >
+          <Chips
+            className="grid-3"
+            options={QUALITY_PRESETS.map((q) => ({ value: q.value, label: q.label, title: q.desc }))}
+            value={settings.quality}
+            onChange={(quality) => patchSettings({ quality })}
+          />
+        </Field>
+
+        <Field
+          label="فرمت خروجی"
+          hint={settings.format === 'webm' ? 'VP9 + Opus — مناسب وب' : 'H.264 + AAC — سازگار با همه دستگاه‌ها'}
+        >
+          <Select
+            label="فرمت خروجی"
+            value={settings.format}
+            onChange={(format) => patchSettings({ format })}
+            options={(caps?.formats.length ? caps.formats : (['mp4'] as OutputFormat[])).map((format) => ({
+              value: format,
+              label: FORMAT_LABELS[format],
+            }))}
+          />
+        </Field>
+
+        <Field label="رزولوشن" value={settings.resolution === 'original' ? 'بدون تغییر' : `${settings.resolution}p`}>
+          <Select
+            label="رزولوشن"
+            value={settings.resolution}
+            onChange={(resolution) => patchSettings({ resolution })}
+            options={RESOLUTIONS.map((r) => ({ value: r.value, label: r.pixels ? `${r.label} (${r.pixels})` : r.label }))}
+          />
+        </Field>
+
+        <Field label="حجم هدف">
+          <div className="input-group">
+            <input
+              className="input"
+              type="number"
+              min={0.1}
+              step={0.1}
+              max={2000}
+              placeholder="بدون محدودیت"
+              value={settings.targetMB ?? ''}
+              onChange={(e) => {
+                const v = e.target.value.trim();
+                const n = v === '' ? null : Math.max(0, Number(v));
+                patchSettings({ targetMB: n && Number.isFinite(n) && n > 0 ? n : null });
+              }}
+              aria-label="حجم هدف به مگابایت"
+            />
+            <span className="input-suffix">MB</span>
+          </div>
+          <div className="chips" style={{ marginTop: 8 }}>
+            {TARGET_PRESETS.map((preset) => (
+              <button
+                key={preset.value}
+                type="button"
+                className={`chip${settings.targetMB === preset.value ? ' active' : ''}`}
+                onClick={() => patchSettings({ targetMB: settings.targetMB === preset.value ? null : preset.value })}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+          <div className="field-hint">خروجی تا این حجم کوچک می‌شود؛ رزولوشن در صورت نیاز خودکار کم می‌شود.</div>
+        </Field>
+
+        <Field label="حداکثر فریم بر ثانیه">
+          <Chips
+            options={[
+              { value: 0 as const, label: 'اصلی' },
+              { value: 30 as const, label: '۳۰' },
+              { value: 24 as const, label: '۲۴' },
+              { value: 15 as const, label: '۱۵' },
+            ]}
+            value={settings.maxFps}
+            onChange={(maxFps) => patchSettings({ maxFps })}
+          />
+        </Field>
+
+        <Field
+          label="صدا"
+          hint={
+            caps && !caps.audio.aac && caps.audio.opus
+              ? 'این مرورگر صدای AAC را کدگذاری نمی‌کند؛ Opus یا حالت بدون صدا را انتخاب کن.'
+              : undefined
+          }
+        >
+          <Chips
+            options={[
+              ...(caps?.audio.aac ? [{ value: 'aac' as const, label: 'AAC' }] : []),
+              ...(caps?.audio.opus ? [{ value: 'opus' as const, label: 'Opus' }] : []),
+              { value: 'none' as const, label: 'بدون صدا' },
+            ]}
+            value={settings.audio}
+            onChange={(audio) => patchSettings({ audio })}
+          />
+          {settings.audio !== 'none' && (
+            <div style={{ marginTop: 8 }}>
+              <Select
+                label="بیتریت صدا"
+                value={settings.audioBitrate}
+                onChange={(audioBitrate) => patchSettings({ audioBitrate })}
+                options={[64, 96, 128, 192, 256, 320].map((v) => ({ value: v, label: `${v} kbps` }))}
+              />
+            </div>
+          )}
+        </Field>
+
+        <ToggleRow
+          label="حذف متادیتا"
+          hint="اطلاعات دوربین، زمان و موقعیت مکانی پاک می‌شود."
+          checked={settings.stripMetadata}
+          onChange={(stripMetadata) => patchSettings({ stripMetadata })}
+        />
+      </div>
+      <div className="settings-footer">
+        <button
+          type="button"
+          className="btn btn-primary btn-lg"
+          disabled={!hasFiles || running || toRun === 0}
+          onClick={startAll}
+        >
+          {running ? <Loader2 size={17} className="spin" /> : <Video size={17} />}
+          {running ? 'در حال فشرده‌سازی…' : `فشرده‌سازی ${toRun > 0 ? `(${toRun})` : ''}`}
+        </button>
+        {running && (
+          <button
+            type="button"
+            className="btn btn-lg"
+            style={{ marginTop: 8 }}
+            onClick={() => {
+              for (const c of abortRef.current.values()) c.abort();
+            }}
+          >
+            <X size={16} /> توقف همه
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  const filesPanel = (
+    <div className="panel">
+      <div className="panel-head">
+        <div className="panel-title">
+          <FileVideo size={16} /> فایل‌ها
+          <span className="count">{jobs.length}</span>
+        </div>
+        <div style={{ display: 'flex', gap: 6 }}>
+          {doneJobs.length > 0 && (
+            <button type="button" className="btn btn-sm" onClick={downloadAll}>
+              <Download size={14} /> دانلود همه
+            </button>
+          )}
+          <button type="button" className="btn btn-sm" onClick={() => filesRef.current?.click()}>
+            + افزودن
+          </button>
+          <button type="button" className="btn btn-icon btn-danger" title="پاک کردن همه" onClick={clearAll}>
+            <Trash2 size={15} />
+          </button>
+          <input
+            ref={filesRef}
+            type="file"
+            hidden
+            multiple
+            accept="video/mp4,video/webm,video/quicktime,video/x-matroska,.mp4,.m4v,.mov,.webm,.mkv"
+            onChange={(e) => {
+              if (e.target.files) addFiles(Array.from(e.target.files));
+              e.target.value = '';
+            }}
+          />
+        </div>
+      </div>
+
+      <div className="panel-body tight">
+        {doneJobs.length > 0 && (
+          <div className="stats" style={{ margin: '4px 6px 12px' }}>
+            <div className="stat">
+              <strong>{doneJobs.length}</strong> از {jobs.length} فشرده شد
+            </div>
+            <div className="stat">
+              صرفه‌جویی: <strong className="green">{formatBytes(totalSaved)}</strong>
+            </div>
+            <div className="stat">
+              <strong className="orange">-{savedPercent(totalBefore, totalBefore - totalSaved)}%</strong>
+            </div>
+          </div>
+        )}
+
+        <div className="job-list">
+          {jobs.map((job) => {
+            const done = job.status === 'done' && job.result;
+            const saved = done ? savedPercent(job.file.size, job.result!.blob.size) : 0;
+            const ext = job.file.name.split('.').pop()?.toUpperCase() ?? 'VIDEO';
+            return (
+              <div
+                key={job.id}
+                className={`job${job.status === 'done' ? ' done' : ''}${job.status === 'error' ? ' failed' : ''}`}
+              >
+                <button
+                  type="button"
+                  className="job-thumb"
+                  title={done ? 'مقایسه' : undefined}
+                  onClick={() => done && setCompareId(job.id)}
+                  style={{ cursor: done ? 'pointer' : 'default' }}
+                >
+                  {job.thumb ? <img src={job.thumb} alt="" /> : <Video size={22} />}
+                  <span className="kind">{ext}</span>
+                </button>
+
+                <div className="job-main">
+                  <div className="job-name" title={job.file.name}>
+                    {job.file.name}
+                  </div>
+                  <div className="meta-row">
+                    <span className="size">{formatBytes(job.file.size)}</span>
+                    {job.info && <span className="num">{formatDuration(job.info.duration)}</span>}
+                    {job.info && job.info.width > 0 && (
+                      <span className="num">
+                        {job.info.width}×{job.info.height}
+                      </span>
+                    )}
+                    {done && (
+                      <>
+                        <span>→</span>
+                        <span className="size">{formatBytes(job.result!.blob.size)}</span>
+                        {saved > 0 ? (
+                          <span className="save">-{saved}%</span>
+                        ) : (
+                          <span className="warn">حجم کم نشد</span>
+                        )}
+                        {job.result!.fits === false ? (
+                          <span className="warn">به حجم هدف نرسید</span>
+                        ) : settings.targetMB ? (
+                          <span className="save">زیر {settings.targetMB}MB</span>
+                        ) : null}
+                      </>
+                    )}
+                  </div>
+
+                  {job.status === 'running' && (
+                    <>
+                      <div className="progress">
+                        <span style={{ width: `${Math.max(3, job.percent)}%` }} />
+                      </div>
+                      <div className="stage">
+                        <Loader2 size={12} className="spin" /> در حال فشرده‌سازی… {job.percent}%
+                      </div>
+                    </>
+                  )}
+                  {job.status === 'error' && (
+                    <div className="meta-row">
+                      <span className="fail">
+                        <AlertTriangle size={12} style={{ display: 'inline', verticalAlign: '-2px' }} /> {job.error}
+                      </span>
+                    </div>
+                  )}
+                  {job.status === 'cancelled' && (
+                    <div className="meta-row">
+                      <span className="warn">لغو شد — دوباره قابل اجراست</span>
+                    </div>
+                  )}
+
+                  {job.expanded && job.status !== 'running' && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        gap: 8,
+                        paddingTop: 6,
+                        borderTop: '1px dashed var(--line)',
+                        marginTop: 2,
+                      }}
+                    >
+                      <Scissors size={13} style={{ color: 'var(--orange-2)' }} />
+                      <label style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                        از
+                        <input
+                          className="input"
+                          style={{ width: 64, marginInlineStart: 5, padding: '4px 7px' }}
+                          type="number"
+                          min={0}
+                          step={0.1}
+                          placeholder="0"
+                          value={job.trimStart ?? ''}
+                          onChange={(e) =>
+                            update(job.id, {
+                              trimStart: e.target.value === '' ? undefined : Math.max(0, Number(e.target.value)),
+                            })
+                          }
+                        />
+                      </label>
+                      <label style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                        تا
+                        <input
+                          className="input"
+                          style={{ width: 64, marginInlineStart: 5, padding: '4px 7px' }}
+                          type="number"
+                          min={0}
+                          step={0.1}
+                          placeholder={job.info ? String(Math.round(job.info.duration)) : 'پایان'}
+                          value={job.trimEnd ?? ''}
+                          onChange={(e) =>
+                            update(job.id, {
+                              trimEnd: e.target.value === '' ? undefined : Math.max(0, Number(e.target.value)),
+                            })
+                          }
+                        />
+                      </label>
+                      <span style={{ fontSize: 11, color: 'var(--dim)' }}>ثانیه</span>
+                      <button
+                        type="button"
+                        className="chip"
+                        onClick={() => update(job.id, { rotate: ((job.rotate + 90) % 360) as Job['rotate'] })}
+                      >
+                        <RotateCw size={12} style={{ display: 'inline', verticalAlign: '-2px', marginInlineEnd: 4 }} />
+                        چرخش {job.rotate}°
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="job-actions">
+                  {done && (
+                    <>
+                      <button type="button" className="btn btn-icon" title="مقایسه" onClick={() => setCompareId(job.id)}>
+                        <Eye size={16} />
+                      </button>
+                      <button type="button" className="btn btn-sm btn-primary" onClick={() => downloadJob(job)}>
+                        <Download size={14} /> دانلود
+                      </button>
+                    </>
+                  )}
+                  {job.status === 'running' ? (
+                    <button type="button" className="btn btn-icon btn-danger" title="لغو" onClick={() => cancelJob(job.id)}>
+                      <X size={16} />
+                    </button>
+                  ) : (
+                    !done && (
+                      <button
+                        type="button"
+                        className="btn btn-icon"
+                        title="برش و چرخش"
+                        onClick={() => update(job.id, { expanded: !job.expanded })}
+                      >
+                        <Scissors size={15} />
+                      </button>
+                    )
+                  )}
+                  {done && (
+                    <span className="badge ok">
+                      <CheckCircle2 size={12} /> آماده
+                    </span>
+                  )}
+                  <button type="button" className="btn btn-icon btn-danger" title="حذف" onClick={() => removeJob(job.id)}>
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div style={{ marginTop: 12 }}>
+          <DropZone
+            accept="video/mp4,video/webm,video/quicktime,video/x-matroska,.mp4,.m4v,.mov,.webm,.mkv"
+            onFiles={addFiles}
+            title="افزودن ویدیوی بیشتر"
+            subtitle="فایل را اینجا رها کن"
+            formats=""
+            compact
+          />
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div>
+      {caps && !caps.supported && (
+        <div className="note" style={{ marginBottom: 16 }}>
+          <AlertTriangle size={17} />
+          <span>
+            مرورگر شما از WebCodecs پشتیبانی نمی‌کند. برای فشرده‌سازی ویدیو از <strong>Chrome</strong>،{' '}
+            <strong>Edge</strong> یا <strong>Safari 16.4</strong> به بعد استفاده کنید. ابزارهای تصویر و متادیتا در همین
+            مرورگر کار می‌کنند.
+          </span>
+        </div>
+      )}
+
+      <div className="workspace">
+        <div>
+          {hasFiles ? (
+            filesPanel
+          ) : (
+            <>
+              <DropZone
+                accept="video/mp4,video/webm,video/quicktime,video/x-matroska,.mp4,.m4v,.mov,.webm,.mkv"
+                onFiles={addFiles}
+                title="ویدیو را اینجا رها کن"
+                subtitle="MP4، WebM، MOV یا MKV — فشرده‌سازی روی دستگاه خودت، بدون آپلود و بدون واترمارک."
+                formats="MP4 · WEBM · MOV · MKV · H.264 / H.265 / VP9 / AV1"
+              />
+              <Highlights
+                items={[
+                  { icon: Zap, title: 'شتاب سخت‌افزاری', text: 'کدگذاری با WebCodecs و GPU، بدون FFmpeg و بدون انتطار طولانی.' },
+                  { icon: Scissors, title: 'برش و چرخش', text: 'قبل از فشرده‌سازی بخش دلخواه را برش بزن و بچرخان.' },
+                  { icon: Lock, title: 'کاملاً خصوصی', text: 'فایل از دستگاه تو خارج نمی‌شود؛ حتی آفلاین هم کار می‌کند.' },
+                ]}
+              />
+            </>
+          )}
+        </div>
+        {settingsPanel}
+      </div>
+
+      {compareJob && compareJob.result && (
+        <CompareModal
+          kind="video"
+          title={`مقایسه — ${compareJob.file.name}`}
+          before={{ url: compareJob.url, label: 'اصلی', size: compareJob.file.size }}
+          after={{ url: compareJob.result.url, label: 'فشرده‌شده', size: compareJob.result.blob.size }}
+          onClose={() => setCompareId(null)}
+        />
+      )}
+    </div>
+  );
+}

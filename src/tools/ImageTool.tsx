@@ -1,0 +1,430 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  Eye,
+  Image as ImageIcon,
+  Loader2,
+  Lock,
+  RefreshCw,
+  Settings2,
+  ShieldCheck,
+  Trash2,
+  Zap,
+} from 'lucide-react';
+import { DropZone } from '../components/DropZone';
+import { Highlights } from '../components/Highlights';
+import { Chips, Field, Slider } from '../components/controls';
+import { CompareModal } from '../components/CompareModal';
+import { toast } from '../lib/toast';
+import { baseName, downloadBlob, formatBytes, savedPercent, uid } from '../lib/format';
+import { makeZip } from '../lib/zip';
+import { loadSettings, saveSettings } from '../lib/persist';
+import {
+  DEFAULT_IMAGE_SETTINGS,
+  compressImage,
+  isImageFile,
+  outputExtension,
+  type ImageFormat,
+  type ImageSettings,
+} from './image/engine';
+
+const STORAGE_KEY = 'ember-image-settings-v1';
+
+const PRESETS = [
+  { value: 0, label: 'اصلی' },
+  { value: 2560, label: '۲۵۶۰' },
+  { value: 1920, label: '۱۹۲۰' },
+  { value: 1280, label: '۱۲۸۰' },
+  { value: 800, label: '۸۰۰' },
+  { value: 640, label: '۶۴۰' },
+];
+
+interface Job {
+  id: string;
+  file: File;
+  url: string;
+  status: 'ready' | 'running' | 'done' | 'error';
+  percent: number;
+  error?: string;
+  result?: {
+    blob: Blob;
+    url: string;
+    width: number;
+    height: number;
+    mime: string;
+    keptOriginal: boolean;
+  };
+}
+
+function errorText(error: unknown): string {
+  const message = error instanceof Error ? error.message : 'فشرده‌سازی ناموفق بود.';
+  if (/createImageBitmap|decode|source image/i.test(message)) return 'این تصویر خوانده نشد. فایل سالم است؟';
+  return message;
+}
+
+export default function ImageTool() {
+  const [settings, setSettings] = useState<ImageSettings>(() => loadSettings(STORAGE_KEY, DEFAULT_IMAGE_SETTINGS));
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [compareId, setCompareId] = useState<string | null>(null);
+  const [autoApplied, setAutoApplied] = useState(false);
+
+  const settingsRef = useRef(settings);
+  const chainRef = useRef<Promise<void>>(Promise.resolve());
+  const filesRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    settingsRef.current = settings;
+    saveSettings(STORAGE_KEY, settings);
+  }, [settings]);
+
+  function update(id: string, patch: Partial<Job>) {
+    setJobs((prev) => prev.map((job) => (job.id === id ? { ...job, ...patch } : job)));
+  }
+
+  function queue(list: Job[]) {
+    chainRef.current = chainRef.current.then(async () => {
+      for (const job of list) {
+        update(job.id, { status: 'running', percent: 0, error: undefined });
+        try {
+          const result = await compressImage(job.file, settingsRef.current);
+          const url = URL.createObjectURL(result.blob);
+          update(job.id, {
+            status: 'done',
+            percent: 100,
+            result: {
+              blob: result.blob,
+              url,
+              width: result.width,
+              height: result.height,
+              mime: result.mime,
+              keptOriginal: result.keptOriginal,
+            },
+          });
+        } catch (error) {
+          update(job.id, { status: 'error', percent: 0, error: errorText(error) });
+        }
+      }
+    });
+  }
+
+  function addFiles(files: File[]) {
+    const accepted = files.filter(isImageFile);
+    const rejected = files.length - accepted.length;
+    if (rejected > 0) toast.err(`${rejected} فایل پشتیبانی نمی‌شود. فقط JPG، PNG، WebP، AVIF و GIF.`);
+    if (accepted.length === 0) return;
+
+    const created: Job[] = accepted.map((file) => ({
+      id: uid(),
+      file,
+      url: URL.createObjectURL(file),
+      status: 'ready',
+      percent: 0,
+    }));
+    setJobs((prev) => [...prev, ...created]);
+    queue(created);
+  }
+
+  function reapplyAll() {
+    const all = jobs.map((job) => ({ ...job, result: undefined }));
+    setJobs((prev) => prev.map((job) => ({ ...job, status: 'ready', result: undefined, error: undefined })));
+    setAutoApplied(true);
+    queue(all);
+    toast.info('همهٔ تصاویر با تنظیمات جدید دوباره فشرده می‌شوند.');
+  }
+
+  function removeJob(id: string) {
+    setJobs((prev) => {
+      const job = prev.find((j) => j.id === id);
+      if (job) {
+        URL.revokeObjectURL(job.url);
+        if (job.result) URL.revokeObjectURL(job.result.url);
+      }
+      return prev.filter((j) => j.id !== id);
+    });
+  }
+
+  function clearAll() {
+    for (const job of jobs) {
+      URL.revokeObjectURL(job.url);
+      if (job.result) URL.revokeObjectURL(job.result.url);
+    }
+    setJobs([]);
+  }
+
+  function downloadJob(job: Job) {
+    if (!job.result) return;
+    const ext = outputExtension(job.result.mime);
+    downloadBlob(job.result.blob, `${baseName(job.file.name)}-ember.${ext}`);
+  }
+
+  async function downloadAll() {
+    const done = jobs.filter((j) => j.status === 'done' && j.result);
+    if (done.length === 0) return;
+    if (done.length === 1) return downloadJob(done[0]);
+    const entries = done.map((job) => ({
+      name: `${baseName(job.file.name)}-ember.${outputExtension(job.result!.mime)}`,
+      data: job.result!.blob,
+    }));
+    const zip = await makeZip(entries, 'ember-images');
+    downloadBlob(zip, 'ember-images.zip');
+    toast.ok(`${done.length} تصویر در یک فایل ZIP دانلود شد.`);
+  }
+
+  const doneJobs = jobs.filter((j) => j.status === 'done' && j.result);
+  const running = jobs.some((j) => j.status === 'running');
+  const totalSaved = doneJobs.reduce((sum, j) => sum + Math.max(0, j.file.size - j.result!.blob.size), 0);
+  const totalBefore = doneJobs.reduce((sum, j) => sum + j.file.size, 0);
+  const compareJob = jobs.find((j) => j.id === compareId && j.result);
+  const hasFiles = jobs.length > 0;
+
+  const settingsPanel = (
+    <div className="panel settings">
+      <div className="panel-head">
+        <div className="panel-title">
+          <Settings2 size={16} /> تنظیمات تصویر
+        </div>
+      </div>
+      <div className="panel-body">
+        <Field label="کیفیت" value={`${settings.quality}%`} hint="عدد کمتر = فایل کوچک‌تر. برای متن و اسکرین‌شات ۸۰ به بالا بهتر است.">
+          <Slider
+            ariaLabel="کیفیت تصویر"
+            min={10}
+            max={100}
+            step={5}
+            value={settings.quality}
+            suffix="%"
+            onChange={(quality) => setSettings((s) => ({ ...s, quality }))}
+          />
+        </Field>
+
+        <Field
+          label="فرمت خروجی"
+          hint={settings.format === 'auto' ? 'PNG خودکار به WebP تبدیل می‌شود تا حجم کم شود.' : undefined}
+        >
+          <Chips
+            options={[
+              { value: 'auto' as ImageFormat, label: 'خودکار' },
+              { value: 'jpeg' as ImageFormat, label: 'JPEG' },
+              { value: 'webp' as ImageFormat, label: 'WebP' },
+              { value: 'png' as ImageFormat, label: 'PNG' },
+            ]}
+            value={settings.format}
+            onChange={(format) => setSettings((s) => ({ ...s, format }))}
+          />
+        </Field>
+
+        <Field
+          label="حداکثر ابعاد"
+          value={settings.maxWidth ? `${settings.maxWidth}px` : 'بدون تغییر'}
+          hint="تصویر بزرگ‌تر از این مقدار کوچک می‌شود؛ تصویر کوچک‌تر بزرگ نمی‌شود."
+        >
+          <Chips
+            options={PRESETS.map((p) => ({ value: p.value, label: p.label }))}
+            value={settings.maxWidth}
+            onChange={(v) => setSettings((s) => ({ ...s, maxWidth: v, maxHeight: v }))}
+          />
+        </Field>
+
+        <div className="note">
+          <AlertTriangle size={16} />
+          <span>
+            فشرده‌سازی تصویر، متادیتا (EXIF، GPS و …) را هم پاک می‌کند. برای پاک‌سازی بدون افت کیفیت از تب «پاک‌سازی
+            متادیتا» استفاده کن. GIF متحرک برای حفظ انیمیشن بدون تغییر می‌ماند.
+          </span>
+        </div>
+      </div>
+      <div className="settings-footer">
+        <button
+          type="button"
+          className="btn btn-primary btn-lg"
+          disabled={!hasFiles || running}
+          onClick={reapplyAll}
+        >
+          {running ? <Loader2 size={17} className="spin" /> : <RefreshCw size={16} />}
+          {running ? 'در حال فشرده‌سازی…' : autoApplied ? 'اعمال دوباره' : 'اعمال روی همه'}
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div>
+      <div className="workspace">
+        <div>
+          {hasFiles ? (
+            <div className="panel">
+              <div className="panel-head">
+                <div className="panel-title">
+                  <ImageIcon size={16} /> تصاویر
+                  <span className="count">{jobs.length}</span>
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  {doneJobs.length > 0 && (
+                    <button type="button" className="btn btn-sm" onClick={downloadAll}>
+                      <Download size={14} /> دانلود همه
+                    </button>
+                  )}
+                  <button type="button" className="btn btn-sm" onClick={() => filesRef.current?.click()}>
+                    + افزودن
+                  </button>
+                  <button type="button" className="btn btn-icon btn-danger" title="پاک کردن همه" onClick={clearAll}>
+                    <Trash2 size={15} />
+                  </button>
+                  <input
+                    ref={filesRef}
+                    type="file"
+                    hidden
+                    multiple
+                    accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
+                    onChange={(e) => {
+                      if (e.target.files) addFiles(Array.from(e.target.files));
+                      e.target.value = '';
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="panel-body tight">
+                {doneJobs.length > 0 && (
+                  <div className="stats" style={{ margin: '4px 6px 12px' }}>
+                    <div className="stat">
+                      <strong>{doneJobs.length}</strong> از {jobs.length} فشرده شد
+                    </div>
+                    <div className="stat">
+                      صرفه‌جویی: <strong className="green">{formatBytes(totalSaved)}</strong>
+                    </div>
+                    <div className="stat">
+                      <strong className="orange">-{savedPercent(totalBefore, totalBefore - totalSaved)}%</strong>
+                    </div>
+                  </div>
+                )}
+
+                <div className="job-list">
+                  {jobs.map((job) => {
+                    const done = job.status === 'done' && job.result;
+                    const saved = done ? savedPercent(job.file.size, job.result!.blob.size) : 0;
+                    return (
+                      <div key={job.id} className={`job${done ? ' done' : ''}${job.status === 'error' ? ' failed' : ''}`}>
+                        <button
+                          type="button"
+                          className="job-thumb"
+                          title={done ? 'مقایسه' : undefined}
+                          onClick={() => done && setCompareId(job.id)}
+                          style={{ cursor: done ? 'pointer' : 'default' }}
+                        >
+                          <img src={job.url} alt="" loading="lazy" />
+                        </button>
+
+                        <div className="job-main">
+                          <div className="job-name" title={job.file.name}>
+                            {job.file.name}
+                          </div>
+                          <div className="meta-row">
+                            <span className="size">{formatBytes(job.file.size)}</span>
+                            {done && (
+                              <>
+                                <span>→</span>
+                                <span className="size">{formatBytes(job.result!.blob.size)}</span>
+                                {saved > 0 ? (
+                                  <span className="save">-{saved}%</span>
+                                ) : (
+                                  <span className="warn">فایل اصلی کوچک‌تر بود</span>
+                                )}
+                                <span className="num">
+                                  {job.result!.width}×{job.result!.height}
+                                </span>
+                                <span className="badge">{job.result!.mime.replace('image/', '').toUpperCase()}</span>
+                                {job.result!.keptOriginal && <span className="warn">اصل حفظ شد</span>}
+                              </>
+                            )}
+                          </div>
+                          {job.status === 'running' && (
+                            <div className="stage">
+                              <Loader2 size={12} className="spin" /> در حال فشرده‌سازی…
+                            </div>
+                          )}
+                          {job.status === 'error' && (
+                            <div className="meta-row">
+                              <span className="fail">
+                                <AlertTriangle size={12} style={{ display: 'inline', verticalAlign: '-2px' }} /> {job.error}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="job-actions">
+                          {done && (
+                            <>
+                              <button type="button" className="btn btn-icon" title="مقایسه" onClick={() => setCompareId(job.id)}>
+                                <Eye size={16} />
+                              </button>
+                              <button type="button" className="btn btn-sm btn-primary" onClick={() => downloadJob(job)}>
+                                <Download size={14} /> دانلود
+                              </button>
+                              <span className="badge ok">
+                                <CheckCircle2 size={12} /> آماده
+                              </span>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-icon btn-danger"
+                            title="حذف"
+                            onClick={() => removeJob(job.id)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div style={{ marginTop: 12 }}>
+                  <DropZone
+                    accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
+                    onFiles={addFiles}
+                    title="افزودن تصویر بیشتر"
+                    subtitle="فایل را اینجا رها کن"
+                    formats=""
+                    compact
+                  />
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              <DropZone
+                accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
+                onFiles={addFiles}
+                title="تصویر را اینجا رها کن"
+                subtitle="JPG، PNG، WebP، AVIF یا GIF — فشرده‌سازی خودکار و بدون آپلود."
+                formats="JPG · PNG · WEBP · AVIF · GIF"
+              />
+              <Highlights
+                items={[
+                  { icon: Zap, title: 'همان لحظه', text: 'تصاویر با تنظیمات فعلی فوراً فشرده می‌شوند.' },
+                  { icon: ShieldCheck, title: 'پاک‌سازی خودکار', text: 'متادیتا هنگام فشرده‌سازی حذف می‌شود.' },
+                  { icon: Lock, title: 'بدون آپلود', text: 'همه‌چیز داخل مرورگر تو انجام می‌شود.' },
+                ]}
+              />
+            </>
+          )}
+        </div>
+        {settingsPanel}
+      </div>
+
+      {compareJob && compareJob.result && (
+        <CompareModal
+          kind="image"
+          title={`مقایسه — ${compareJob.file.name}`}
+          before={{ url: compareJob.url, label: 'اصلی', size: compareJob.file.size }}
+          after={{ url: compareJob.result.url, label: 'فشرده‌شده', size: compareJob.result.blob.size }}
+          onClose={() => setCompareId(null)}
+        />
+      )}
+    </div>
+  );
+}
