@@ -6,6 +6,8 @@
 
 رابط فارسی و راست‌به‌چپ · تم نارنجی و مشکی · بدون تبلیغ · بدون حساب کاربری · رایگان
 
+### 🌐 [**نسخهٔ آنلاین: matrixteam403-hash.github.io/image-compressor**](https://matrixteam403-hash.github.io/image-compressor/)
+
 </div>
 
 ---
@@ -97,7 +99,17 @@ npm run build
 npm run preview
 ```
 
-خروجی `dist/` کاملاً استاتیک است و می‌توان آن را روی هر هاست استاتیکی (GitHub Pages، Netlify، Vercel، Cloudflare Pages و…) گذاشت. هیچ متغیر محیطی یا بک‌اندی لازم نیست.
+خروجی `dist/` کاملاً استاتیک است و می‌توان آن را روی هر هاست استاتیکی (GitHub Pages، Netlify، Vercel، Cloudflare Pages و…) گذاشت. هیچ متغیر محیطی یا بک‌اندی لازم نیست. مسیر دارایی‌ها نسبی است (`base: './'`)، پس سایت هم در ریشهٔ دامنه و هم در زیرمسیر مثل `/image-compressor/` کار می‌کند.
+
+## استقرار روی GitHub Pages
+
+استقرار خودکار است: هر پوش به شاخهٔ `main` سایت را بیلد می‌کند و منتشر می‌کند.
+
+- فایل گردش‌کار: [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)
+- منبع Pages در تنظیمات ریپو: **Settings → Pages → Source: GitHub Actions**
+- آدرس سایت: <https://matrixteam403-hash.github.io/image-compressor/>
+
+اجرای دستی هم ممکن است: تب **Actions** → **Deploy to GitHub Pages** → **Run workflow**.
 
 ### اسکریپت‌ها
 
