@@ -69,6 +69,8 @@ interface Job {
     fits?: boolean;
     scaledDown?: boolean;
     format: OutputFormat;
+    /** The browser refused the chosen codec, so this describes what changed. */
+    note?: string;
   };
   trimStart?: number;
   trimEnd?: number;
@@ -99,6 +101,7 @@ export default function VideoTool() {
 
   const abortRef = useRef(new Map<string, AbortController>());
   const settingsRef = useRef(settings);
+  const capsRef = useRef<Capabilities | null>(null);
   const filesRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -122,6 +125,7 @@ export default function VideoTool() {
     detectCapabilities()
       .then((result) => {
         if (!alive) return;
+        capsRef.current = result;
         setCaps(result);
         if (!result.supported) return;
         setSettings((s) => {
@@ -187,6 +191,71 @@ export default function VideoTool() {
     return jobs.filter((job) => job.status === 'ready' || job.status === 'cancelled' || job.status === 'error');
   }
 
+  /** Codec failures are recoverable: the browser cannot encode the chosen stream. */
+  function isCodecError(error: unknown): boolean {
+    const message = error instanceof Error ? error.message : '';
+    return /codec|encoder|encode|not supported|unsupported/i.test(message);
+  }
+
+  async function encodeWithFallback(
+    job: Job,
+    info: VideoInfo,
+    signal: AbortSignal,
+  ): Promise<{ result: Awaited<ReturnType<typeof compressVideo>>; settings: VideoSettings; note?: string }> {
+    const base = settingsRef.current;
+
+    const webmReady = base.format !== 'webm' && Boolean(capsRef.current?.formats.includes('webm'));
+    const canOpus = Boolean(capsRef.current?.audio.opus);
+
+    const attempts: { settings: VideoSettings; note?: string }[] = [
+      { settings: base },
+      // Second try: keep the sound by moving to WebM + Opus.
+      ...(webmReady && canOpus && base.audio !== 'none'
+        ? [
+            {
+              settings: { ...base, format: 'webm' as OutputFormat, audio: 'opus' as const },
+              note: 'صدا با Opus در WebM ذخیره شد؛ این مرورگر AAC را کدگذاری نمی‌کند.',
+            },
+          ]
+        : []),
+      // Third try: drop the audio track, MP4 video alone is almost always fine.
+      ...(base.audio !== 'none'
+        ? [{ settings: { ...base, audio: 'none' as const }, note: 'بدون صدا — این مرورگر کدک صدا را کدگذاری نمی‌کند.' }]
+        : []),
+      // Last try: switch container/codec when the video codec itself is refused.
+      ...(webmReady
+        ? [
+            {
+              settings: { ...base, format: 'webm' as OutputFormat, audio: 'none' as const },
+              note: 'به WebM (VP9) تبدیل شد؛ این مرورگر MP4 را نپذیرفت.',
+            },
+          ]
+        : []),
+    ];
+
+    let lastError: unknown = new Error('فشرده‌سازی ناموفق بود.');
+    for (let i = 0; i < attempts.length; i++) {
+      const attempt = attempts[i];
+      if (signal.aborted) throw new CancelledError();
+      try {
+        const result = await compressVideo(
+          job.file,
+          info,
+          attempt.settings,
+          (progress) => update(job.id, { percent: progress.percent }),
+          signal,
+          { trimStart: job.trimStart, trimEnd: job.trimEnd, rotate: job.rotate },
+        );
+        return { result, settings: attempt.settings, note: attempt.note };
+      } catch (error) {
+        if (error instanceof CancelledError || signal.aborted) throw error;
+        lastError = error;
+        if (!isCodecError(error)) throw error;
+      }
+    }
+    throw lastError;
+  }
+
   async function startAll() {
     if (running) return;
     if (!hasWebCodecs() || !caps?.supported) {
@@ -211,15 +280,9 @@ export default function VideoTool() {
           info = await probeVideo(queued.file);
           update(queued.id, { info });
         }
-        const result = await compressVideo(
-          queued.file,
-          info,
-          settingsRef.current,
-          (progress) => update(queued.id, { percent: progress.percent }),
-          controller.signal,
-          { trimStart: queued.trimStart, trimEnd: queued.trimEnd, rotate: queued.rotate },
-        );
+        const { result, settings: used, note } = await encodeWithFallback(queued, info, controller.signal);
         const url = URL.createObjectURL(result.blob);
+        if (note) toast.info(note);
         update(queued.id, {
           status: 'done',
           percent: 100,
@@ -230,7 +293,8 @@ export default function VideoTool() {
             height: result.height,
             fits: result.fits,
             scaledDown: result.scaledDown,
-            format: settingsRef.current.format,
+            format: used.format,
+            note,
           },
         });
       } catch (error) {
@@ -550,6 +614,7 @@ export default function VideoTool() {
                         ) : settings.targetMB ? (
                           <span className="save">زیر {settings.targetMB}MB</span>
                         ) : null}
+                        {job.result!.note && <span className="warn">{job.result!.note}</span>}
                       </>
                     )}
                   </div>
