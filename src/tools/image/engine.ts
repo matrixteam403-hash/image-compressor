@@ -80,21 +80,32 @@ export async function compressImage(file: File, settings: ImageSettings): Promis
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
 
-    const mime = outputMime(file, settings.format);
-    // JPEG has no alpha channel; a white base keeps transparent PNGs readable.
-    if (mime === 'image/jpeg') {
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, width, height);
-    }
-    ctx.drawImage(bitmap, 0, 0, width, height);
+    const primary = outputMime(file, settings.format);
+    // "auto" also tries WebP, which usually beats JPEG for the same look.
+    const candidates = settings.format === 'auto' ? Array.from(new Set([primary, 'image/webp'])) : [primary];
 
-    const blob = await canvasToBlob(canvas, mime, settings.quality);
-    // Never trade a resize for a larger file: only fall back when the size is unchanged.
+    let best: { blob: Blob; mime: string } | null = null;
+    for (const mime of candidates) {
+      ctx.clearRect(0, 0, width, height);
+      // JPEG has no alpha channel; a white base keeps transparent PNGs readable.
+      if (mime === 'image/jpeg') {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
+      }
+      ctx.drawImage(bitmap, 0, 0, width, height);
+      const blob = await canvasToBlob(canvas, mime, settings.quality);
+      if (!best || blob.size < best.blob.size) best = { blob, mime };
+      // A JPEG result already below the source means no need to try WebP.
+      if (mime !== 'image/webp' && blob.size < file.size * 0.85) break;
+    }
+
+    const chosen = best!;
+    // Never trade a resize for a larger file.
     const resized = scale < 1;
-    if (!resized && blob.size >= file.size) {
+    if (!resized && chosen.blob.size >= file.size) {
       return { blob: file, width: bitmap.width, height: bitmap.height, mime: file.type || 'image/jpeg', keptOriginal: true };
     }
-    return { blob, width, height, mime, keptOriginal: false };
+    return { blob: chosen.blob, width, height, mime: chosen.mime, keptOriginal: false };
   } finally {
     bitmap.close();
   }
