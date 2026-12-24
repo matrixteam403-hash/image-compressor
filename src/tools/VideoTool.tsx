@@ -216,7 +216,13 @@ export default function VideoTool() {
   function patchSettings(patch: Partial<VideoSettings>) {
     setSettings((prev) => {
       const next = { ...prev, ...patch };
-      if (patch.format) next.audio = patch.format === 'webm' ? 'opus' : patch.audio === 'none' ? 'none' : 'aac';
+      if (patch.format) {
+        // This browser may lack the encoder of the new container. Never select
+        // a codec the panel does not offer; fall back to silence instead.
+        const wanted: VideoSettings['audio'] = patch.format === 'webm' ? 'opus' : 'aac';
+        const ready = wanted === 'opus' ? capsRef.current?.audio.opus : capsRef.current?.audio.aac;
+        if (next.audio !== 'none') next.audio = ready ? wanted : 'none';
+      }
       return next;
     });
   }
@@ -546,6 +552,12 @@ export default function VideoTool() {
             value={settings.audio}
             onChange={(audio) => patchSettings({ audio })}
           />
+          {settings.audio === 'none' && caps && settings.format !== 'webm' && !caps.audio.aac && (
+            <div className="field-note">
+              این مرورگر صدای AAC را کدگذاری نمی‌کند، پس خروجی MP4 بدون صدا ساخته می‌شود. اگر صدا لازم داری، فرمت
+              WebM (Opus) را انتخاب کن.
+            </div>
+          )}
           {settings.audio !== 'none' && (
             <div style={{ marginTop: 10 }}>
               <div className="field-label" style={{ marginBottom: 6 }}>

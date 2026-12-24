@@ -43,11 +43,14 @@ function repairImageSettings(value: ImageSettings): ImageSettings {
   const quality = Number.isFinite(value.quality) ? clamp(Math.round(value.quality / 5) * 5, 10, 100) : 80;
   const side = (raw: number) =>
     Number.isFinite(raw) && raw >= MAX_SIDE_MIN && raw <= MAX_SIDE_MAX ? Math.round(raw) : 0;
+  // The panel keeps both sides equal. A stored value with only one side set
+  // would resize the picture while the panel still says "بدون تغییر".
+  const width = side(value.maxWidth);
   return {
     quality,
     format: FORMAT_VALUES.includes(value.format) ? value.format : 'auto',
-    maxWidth: side(value.maxWidth),
-    maxHeight: side(value.maxHeight ?? value.maxWidth),
+    maxWidth: width,
+    maxHeight: width === 0 ? 0 : side(value.maxHeight ?? width) || width,
   };
 }
 
@@ -99,6 +102,22 @@ export default function ImageTool() {
     settingsRef.current = settings;
     saveSettings(STORAGE_KEY, settings);
   }, [settings]);
+
+  // Ctrl/Cmd+V drops a copied screenshot straight into the queue, but only
+  // while this tool is the visible one.
+  useEffect(() => {
+    function onPaste(event: ClipboardEvent) {
+      const panel = document.getElementById('tool-image');
+      if (!panel || panel.offsetParent === null) return;
+      const pasted = Array.from(event.clipboardData?.files ?? []);
+      if (pasted.length === 0) return;
+      event.preventDefault();
+      addFiles(pasted);
+    }
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function update(id: string, patch: Partial<Job>) {
     setJobs((prev) => prev.map((job) => (job.id === id ? { ...job, ...patch } : job)));
