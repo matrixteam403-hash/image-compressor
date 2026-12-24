@@ -15,8 +15,9 @@ import {
 } from 'lucide-react';
 import { DropZone } from '../components/DropZone';
 import { Highlights } from '../components/Highlights';
+import { Guide } from '../components/Guide';
 import { toast } from '../lib/toast';
-import { baseName, downloadBlob, formatBytes, uid } from '../lib/format';
+import { baseName, downloadBlob, formatBytes, toFa, uid } from '../lib/format';
 import { makeZip } from '../lib/zip';
 import {
   analyzeMetadata,
@@ -100,6 +101,8 @@ export default function MetadataTool() {
       return;
     }
     setRunning(true);
+    let cleaned = 0;
+    let verifiedCount = 0;
 
     for (const job of queue) {
       update(job.id, { status: 'cleaning', percent: 0, error: undefined });
@@ -113,6 +116,8 @@ export default function MetadataTool() {
           verified = check.findings.length === 0;
         }
 
+        cleaned++;
+        if (verified === true) verifiedCount++;
         update(job.id, { status: 'done', percent: 100, result: { blob: result.blob, url, verified } });
       } catch (error) {
         update(job.id, {
@@ -123,6 +128,13 @@ export default function MetadataTool() {
       }
     }
     setRunning(false);
+    if (cleaned > 0) {
+      toast.ok(
+        verifiedCount > 0
+          ? `${toFa(cleaned)} فایل تمیز شد؛ ${toFa(verifiedCount)} فایل دوباره بررسی شد و متادیتایی پیدا نشد.`
+          : `${toFa(cleaned)} فایل تمیز شد.`,
+      );
+    }
   }
 
   function removeJob(id: string) {
@@ -227,7 +239,9 @@ export default function MetadataTool() {
               <div className="panel-head">
                 <div className="panel-title">
                   <FileCheck2 size={16} /> فایل‌ها
-                  <span className="count">{jobs.length}</span>
+                  <span className="count" key={jobs.length}>
+            {jobs.length}
+          </span>
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>
                   {doneJobs.length > 0 && (
@@ -374,6 +388,20 @@ export default function MetadataTool() {
                 title="فایل را اینجا رها کن"
                 subtitle="متادیتای پنهان را پیدا و پاک می‌کنیم: EXIF، GPS، XMP، زمان و نام دستگاه."
                 formats="JPG · PNG · WEBP · GIF · MP4 · MOV · WEBM"
+              />
+              <Guide
+                steps={[
+                  'فایل را رها کن؛ Ember اول متادیتا را پیدا می‌کند و گزارش می‌دهد.',
+                  '«پاک‌سازی همه» را بزن؛ کیفیت تصویر تغییر نمی‌کند.',
+                  'نتیجه دوباره بررسی می‌شود؛ بعد دانلود کن.',
+                ]}
+                tips={[
+                  'برای عکس، کیفیت پیکسل‌ها دست‌نخورده می‌ماند؛ فقط بلوک‌های اضافه حذف می‌شوند.',
+                  'برای ویدیو، فقط متادیتای کانتینر (زمان، سازنده، برچسب) حذف می‌شود.',
+                  'اگر «متادیتای اضافه پیدا نشد» دیدی، فایل از قبل تمیز است.',
+                  'پاک‌سازی ICC رنگ‌ها را در بعضی نمایشگرها کمی عوض می‌کند؛ این عمدی است.',
+                  'برای ارسال به دیگران، اول این تب و بعد فشرده‌سازی را استفاده کن.',
+                ]}
               />
               <Highlights
                 items={[

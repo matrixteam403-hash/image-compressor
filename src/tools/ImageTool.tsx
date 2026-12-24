@@ -8,6 +8,7 @@ import {
   Loader2,
   Lock,
   RefreshCw,
+  RotateCcw,
   Settings2,
   ShieldCheck,
   Trash2,
@@ -15,14 +16,16 @@ import {
 } from 'lucide-react';
 import { DropZone } from '../components/DropZone';
 import { Highlights } from '../components/Highlights';
-import { Chips, Field, Slider } from '../components/controls';
+import { Guide } from '../components/Guide';
+import { Chips, Field, NumberField, Slider } from '../components/controls';
 import { CompareModal } from '../components/CompareModal';
 import { toast } from '../lib/toast';
-import { baseName, downloadBlob, formatBytes, savedPercent, uid } from '../lib/format';
+import { baseName, clamp, downloadBlob, formatBytes, savedPercent, toFa, uid } from '../lib/format';
 import { makeZip } from '../lib/zip';
 import { loadSettings, saveSettings } from '../lib/persist';
 import {
   DEFAULT_IMAGE_SETTINGS,
+  IMAGE_QUALITY_PRESETS,
   compressImage,
   isImageFile,
   outputExtension,
@@ -31,6 +34,22 @@ import {
 } from './image/engine';
 
 const STORAGE_KEY = 'ember-image-settings-v1';
+const FORMAT_VALUES: ImageFormat[] = ['auto', 'jpeg', 'webp', 'png'];
+const MAX_SIDE_MIN = 64;
+const MAX_SIDE_MAX = 10000;
+
+/** Keep stored values inside the ranges the panel offers. */
+function repairImageSettings(value: ImageSettings): ImageSettings {
+  const quality = Number.isFinite(value.quality) ? clamp(Math.round(value.quality / 5) * 5, 10, 100) : 80;
+  const side = (raw: number) =>
+    Number.isFinite(raw) && raw >= MAX_SIDE_MIN && raw <= MAX_SIDE_MAX ? Math.round(raw) : 0;
+  return {
+    quality,
+    format: FORMAT_VALUES.includes(value.format) ? value.format : 'auto',
+    maxWidth: side(value.maxWidth),
+    maxHeight: side(value.maxHeight ?? value.maxWidth),
+  };
+}
 
 const PRESETS = [
   { value: 0, label: 'اصلی' },
@@ -65,7 +84,9 @@ function errorText(error: unknown): string {
 }
 
 export default function ImageTool() {
-  const [settings, setSettings] = useState<ImageSettings>(() => loadSettings(STORAGE_KEY, DEFAULT_IMAGE_SETTINGS));
+  const [settings, setSettings] = useState<ImageSettings>(() =>
+    loadSettings(STORAGE_KEY, DEFAULT_IMAGE_SETTINGS, repairImageSettings),
+  );
   const [jobs, setJobs] = useState<Job[]>([]);
   const [compareId, setCompareId] = useState<string | null>(null);
   const [autoApplied, setAutoApplied] = useState(false);
@@ -85,11 +106,15 @@ export default function ImageTool() {
 
   function queue(list: Job[]) {
     chainRef.current = chainRef.current.then(async () => {
+      const summary = { done: 0, saved: 0, before: 0 };
       for (const job of list) {
         update(job.id, { status: 'running', percent: 0, error: undefined });
         try {
           const result = await compressImage(job.file, settingsRef.current);
           const url = URL.createObjectURL(result.blob);
+          summary.done++;
+          summary.before += job.file.size;
+          summary.saved += Math.max(0, job.file.size - result.blob.size);
           update(job.id, {
             status: 'done',
             percent: 100,
@@ -105,6 +130,12 @@ export default function ImageTool() {
         } catch (error) {
           update(job.id, { status: 'error', percent: 0, error: errorText(error) });
         }
+      }
+      if (summary.done > 0) {
+        const percent = savedPercent(summary.before, summary.before - summary.saved);
+        toast.ok(
+          `${toFa(summary.done)} تصویر فشرده شد؛ ${formatBytes(summary.saved)} کمتر (${toFa(percent)}٪).`,
+        );
       }
     });
   }
@@ -127,6 +158,9 @@ export default function ImageTool() {
   }
 
   function reapplyAll() {
+    for (const job of jobs) {
+      if (job.result) URL.revokeObjectURL(job.result.url);
+    }
     const all = jobs.map((job) => ({ ...job, result: undefined }));
     setJobs((prev) => prev.map((job) => ({ ...job, status: 'ready', result: undefined, error: undefined })));
     setAutoApplied(true);
@@ -185,23 +219,59 @@ export default function ImageTool() {
         <div className="panel-title">
           <Settings2 size={16} /> تنظیمات تصویر
         </div>
+        <div className="settings-head-actions">
+          <span className="saved-pip" key={JSON.stringify(settings)} title="تنظیمات خودکار در این مرورگر ذخیره می‌شود">
+            <CheckCircle2 size={11} /> ذخیره شد
+          </span>
+          <button
+            type="button"
+            className="btn btn-icon"
+            title="بازگرداندن تنظیمات به حالت پیش‌فرض"
+            aria-label="بازگرداندن تنظیمات به حالت پیش‌فرض"
+            onClick={() => {
+              setSettings(DEFAULT_IMAGE_SETTINGS);
+              toast.info('تنظیمات تصویر به حالت پیش‌فرض برگشت.');
+            }}
+          >
+            <RotateCcw size={14} />
+          </button>
+        </div>
       </div>
       <div className="panel-body">
-        <Field label="کیفیت" value={`${settings.quality}%`} hint="عدد کمتر = فایل کوچک‌تر. برای متن و اسکرین‌شات ۸۰ به بالا بهتر است.">
-          <Slider
-            ariaLabel="کیفیت تصویر"
-            min={10}
-            max={100}
-            step={5}
+        <Field
+          label="کیفیت"
+          value={`${toFa(settings.quality)}%`}
+          hint="عدد کمتر = فایل کوچک‌تر. برای عکس معمولی ۸۰ خوب است؛ برای متن و اسکرین‌شات ۹۰ بهتر."
+        >
+          <Chips
+            options={IMAGE_QUALITY_PRESETS.map((preset) => ({ value: preset.value, label: preset.label, hint: preset.hint }))}
             value={settings.quality}
-            suffix="%"
             onChange={(quality) => setSettings((s) => ({ ...s, quality }))}
           />
+          <div style={{ marginTop: 12 }}>
+            <Slider
+              ariaLabel="کیفیت تصویر"
+              min={10}
+              max={100}
+              step={5}
+              value={settings.quality}
+              suffix="%"
+              onChange={(quality) => setSettings((s) => ({ ...s, quality }))}
+            />
+          </div>
         </Field>
 
         <Field
           label="فرمت خروجی"
-          hint={settings.format === 'auto' ? 'PNG خودکار به WebP تبدیل می‌شود تا حجم کم شود.' : undefined}
+          hint={
+            settings.format === 'auto'
+              ? 'خودکار: هر دو حالت WebP و JPEG ساخته می‌شوند و کوچک‌تر انتخاب می‌شود. PNG خودکار به WebP می‌رود تا حجم کم شود.'
+              : settings.format === 'jpeg'
+                ? 'JPEG — سازگارترین فرمت. شفافیت ندارد؛ بخش شفاف سفید می‌شود.'
+                : settings.format === 'webp'
+                  ? 'WebP — معمولاً ۲۵ تا ۳۵ درصد کوچک‌تر از JPEG با کیفیت مشابه.'
+                  : 'PNG — بدون افت کیفیت و با شفافیت، ولی حجمش بزرگ‌تر است.'
+          }
         >
           <Chips
             options={[
@@ -217,14 +287,32 @@ export default function ImageTool() {
 
         <Field
           label="حداکثر ابعاد"
-          value={settings.maxWidth ? `${settings.maxWidth}px` : 'بدون تغییر'}
-          hint="تصویر بزرگ‌تر از این مقدار کوچک می‌شود؛ تصویر کوچک‌تر بزرگ نمی‌شود."
+          value={settings.maxWidth ? `${toFa(settings.maxWidth)}px` : 'بدون تغییر'}
+          hint="بلندترین ضلع تصویر به این مقدار محدود می‌شود؛ تصویر کوچک‌تر بزرگ نمی‌شود."
         >
           <Chips
             options={PRESETS.map((p) => ({ value: p.value, label: p.label }))}
             value={settings.maxWidth}
             onChange={(v) => setSettings((s) => ({ ...s, maxWidth: v, maxHeight: v }))}
           />
+          <div style={{ marginTop: 10 }}>
+            <div className="field-label" style={{ marginBottom: 6 }}>
+              <span style={{ fontSize: 12 }}>عرض دلخواه</span>
+            </div>
+            <NumberField
+              ariaLabel="حداکثر عرض تصویر به پیکسل"
+              value={settings.maxWidth || null}
+              min={MAX_SIDE_MIN}
+              max={MAX_SIDE_MAX}
+              step={10}
+              unit="px"
+              placeholder="بدون محدودیت"
+              onChange={(width) =>
+                setSettings((s) => ({ ...s, maxWidth: width ?? 0, maxHeight: width ?? 0 }))
+              }
+            />
+            <div className="field-hint">بین ۶۴ تا ۱۰۰۰۰ پیکسل. خالی گذاشتن یعنی ابعاد اصلی حفظ شود.</div>
+          </div>
         </Field>
 
         <div className="note">
@@ -258,7 +346,9 @@ export default function ImageTool() {
               <div className="panel-head">
                 <div className="panel-title">
                   <ImageIcon size={16} /> تصاویر
-                  <span className="count">{jobs.length}</span>
+                  <span className="count" key={jobs.length}>
+                    {jobs.length}
+                  </span>
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>
                   {doneJobs.length > 0 && (
@@ -332,9 +422,11 @@ export default function ImageTool() {
                                 ) : (
                                   <span className="warn">فایل اصلی کوچک‌تر بود</span>
                                 )}
-                                <span className="num">
-                                  {job.result!.width}×{job.result!.height}
-                                </span>
+                                {job.result!.width > 0 && job.result!.height > 0 && (
+                                  <span className="num">
+                                    {toFa(job.result!.width)}×{toFa(job.result!.height)}
+                                  </span>
+                                )}
                                 <span className="badge">{job.result!.mime.replace('image/', '').toUpperCase()}</span>
                                 {job.result!.keptOriginal && <span className="warn">اصل حفظ شد</span>}
                               </>
@@ -412,6 +504,21 @@ export default function ImageTool() {
               />
             </>
           )}
+
+          <Guide
+            steps={[
+              'تصویر را انتخاب کن یا اینجا رها کن؛ فشرده‌سازی همان لحظه شروع می‌شود.',
+              'اگر نتیجه خوب نبود، کیفیت و ابعاد را عوض کن و «اعمال روی همه» را بزن.',
+              'با دکمهٔ چشم قبل و بعد را ببین، بعد دانلود کن.',
+            ]}
+            tips={[
+              'برای شبکه‌های اجتماعی، عرض ۱۹۲۰ و کیفیت ۸۰ انتخاب امنی است.',
+              'برای اسکرین‌شات و متن، کیفیت ۹۰ بگذار تا حروف تار نشوند.',
+              'حالت «خودکار» بین WebP و JPEG کوچک‌تر را نگه می‌دارد.',
+              'اگر فایل اصلی از خروجی کوچک‌تر باشد، اصل حفظ می‌شود.',
+              'پاک‌کردن متادیتا بدون افت کیفیت، کار تب سوم است.',
+            ]}
+          />
         </div>
         {settingsPanel}
       </div>

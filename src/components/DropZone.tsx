@@ -51,6 +51,16 @@ export function DropZone({
         take(e.dataTransfer.files);
       }}
       onClick={() => inputRef.current?.click()}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          inputRef.current?.click();
+        }
+      }}
+      role="button"
+      tabIndex={0}
+      aria-label={title}
       style={{ cursor: 'pointer' }}
     >
       {!compact && (
@@ -72,7 +82,7 @@ export function DropZone({
           <FolderOpen size={16} />
           انتخاب فایل
         </button>
-        <span style={{ color: 'var(--dim)', fontSize: 12.5 }}>یا فایل را اینجا رها کنید</span>
+        <span className="drop-alt">{over ? 'رها کن تا اضافه شود' : 'یا فایل را اینجا رها کنید'}</span>
       </div>
       <div className="drop-formats">{formats}</div>
       <input

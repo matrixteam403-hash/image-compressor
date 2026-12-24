@@ -85,6 +85,15 @@ export default function App() {
                     aria-controls={`tool-${tab.id}`}
                     className={`switch-tab${tool === tab.id ? ' active' : ''}`}
                     onClick={() => setTool(tab.id)}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+                      e.preventDefault();
+                      const index = TABS.findIndex((t) => t.id === tab.id);
+                      const step = e.key === 'ArrowRight' ? -1 : 1;
+                      const next = TABS[(index + step + TABS.length) % TABS.length];
+                      setTool(next.id);
+                      document.getElementById(`tab-${next.id}`)?.focus();
+                    }}
                   >
                     <Icon size={17} />
                     <span className="tab-long">{tab.label}</span>

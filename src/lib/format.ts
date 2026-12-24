@@ -1,3 +1,13 @@
+/** Persian digits, so step numbers and counters match the rest of the UI. */
+export function toFa(value: number | string): string {
+  const digits = '۰۱۲۳۴۵۶۷۸۹';
+  return String(value).replace(/[0-9]/g, (d) => digits[Number(d)]);
+}
+
+export function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
 export function formatBytes(bytes: number, digits = 1): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB'];

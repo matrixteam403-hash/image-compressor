@@ -7,6 +7,7 @@ import {
   FileVideo,
   Loader2,
   Lock,
+  RotateCcw,
   RotateCw,
   Scissors,
   Settings2,
@@ -17,10 +18,11 @@ import {
 } from 'lucide-react';
 import { DropZone } from '../components/DropZone';
 import { Highlights } from '../components/Highlights';
-import { Chips, Field, Select, ToggleRow } from '../components/controls';
+import { Guide } from '../components/Guide';
+import { Chips, Field, NumberField, Select, ToggleRow } from '../components/controls';
 import { CompareModal } from '../components/CompareModal';
 import { toast } from '../lib/toast';
-import { baseName, downloadBlob, formatBytes, formatDuration, savedPercent, uid } from '../lib/format';
+import { baseName, downloadBlob, formatBytes, formatDuration, savedPercent, toFa, uid } from '../lib/format';
 import { makeZip } from '../lib/zip';
 import { loadSettings, saveSettings } from '../lib/persist';
 import {
@@ -38,11 +40,39 @@ import {
   videoThumbnail,
   type Capabilities,
   type OutputFormat,
+  type Resolution,
   type VideoInfo,
   type VideoSettings,
 } from './video/engine';
 
 const STORAGE_KEY = 'ember-video-settings-v1';
+const FORMAT_VALUES: OutputFormat[] = ['mp4', 'webm', 'hevc', 'av1'];
+const RESOLUTION_VALUES: Resolution[] = ['original', '2160', '1440', '1080', '720', '480', '360'];
+const FPS_VALUES: VideoSettings['maxFps'][] = [0, 30, 24, 15];
+const AUDIO_VALUES: VideoSettings['audio'][] = ['aac', 'opus', 'none'];
+const AUDIO_BITRATES = [64, 96, 128, 192, 256, 320];
+const TARGET_MIN = 0.1;
+const TARGET_MAX = 2000;
+
+/** Clamp stored settings so an old or edited localStorage value cannot break the panel. */
+function repairVideoSettings(value: VideoSettings): VideoSettings {
+  const targetMB =
+    typeof value.targetMB === 'number' && Number.isFinite(value.targetMB)
+      ? value.targetMB >= TARGET_MIN && value.targetMB <= TARGET_MAX
+        ? Math.round(value.targetMB * 10) / 10
+        : null
+      : null;
+  return {
+    quality: QUALITY_PRESETS.some((q) => q.value === value.quality) ? value.quality : DEFAULT_VIDEO_SETTINGS.quality,
+    format: FORMAT_VALUES.includes(value.format) ? value.format : DEFAULT_VIDEO_SETTINGS.format,
+    resolution: RESOLUTION_VALUES.includes(value.resolution) ? value.resolution : DEFAULT_VIDEO_SETTINGS.resolution,
+    targetMB,
+    maxFps: FPS_VALUES.includes(value.maxFps) ? value.maxFps : DEFAULT_VIDEO_SETTINGS.maxFps,
+    audio: AUDIO_VALUES.includes(value.audio) ? value.audio : DEFAULT_VIDEO_SETTINGS.audio,
+    audioBitrate: AUDIO_BITRATES.includes(value.audioBitrate) ? value.audioBitrate : DEFAULT_VIDEO_SETTINGS.audioBitrate,
+    stripMetadata: value.stripMetadata !== false,
+  };
+}
 const TARGET_PRESETS = [
   { label: 'دیسکورد ۲۰MB', value: 20 },
   { label: 'ایمیل ۲۵MB', value: 25 },
@@ -93,7 +123,9 @@ function errorText(error: unknown): string {
 }
 
 export default function VideoTool() {
-  const [settings, setSettings] = useState<VideoSettings>(() => loadSettings(STORAGE_KEY, DEFAULT_VIDEO_SETTINGS));
+  const [settings, setSettings] = useState<VideoSettings>(() =>
+    loadSettings(STORAGE_KEY, DEFAULT_VIDEO_SETTINGS, repairVideoSettings),
+  );
   const [jobs, setJobs] = useState<Job[]>([]);
   const [caps, setCaps] = useState<Capabilities | null>(null);
   const [running, setRunning] = useState(false);
@@ -269,6 +301,7 @@ export default function VideoTool() {
     }
 
     setRunning(true);
+    const summary = { done: 0, saved: 0, before: 0 };
     for (const queued of queue) {
       const controller = new AbortController();
       abortRef.current.set(queued.id, controller);
@@ -283,6 +316,9 @@ export default function VideoTool() {
         const { result, settings: used, note } = await encodeWithFallback(queued, info, controller.signal);
         const url = URL.createObjectURL(result.blob);
         if (note) toast.info(note);
+        summary.done++;
+        summary.before += queued.file.size;
+        summary.saved += Math.max(0, queued.file.size - result.blob.size);
         update(queued.id, {
           status: 'done',
           percent: 100,
@@ -308,6 +344,12 @@ export default function VideoTool() {
       }
     }
     setRunning(false);
+    if (summary.done > 0) {
+      const percent = savedPercent(summary.before, summary.before - summary.saved);
+      toast.ok(
+        `${toFa(summary.done)} ویدیو آماده شد؛ ${formatBytes(summary.saved)} کمتر (${toFa(percent)}٪ صرفه‌جویی).`,
+      );
+    }
   }
 
   function cancelJob(id: string) {
@@ -367,6 +409,23 @@ export default function VideoTool() {
         <div className="panel-title">
           <Settings2 size={16} /> تنظیمات فشرده‌سازی
         </div>
+        <div className="settings-head-actions">
+          <span className="saved-pip" key={JSON.stringify(settings)} title="تنظیمات خودکار در این مرورگر ذخیره می‌شود">
+            <CheckCircle2 size={11} /> ذخیره شد
+          </span>
+          <button
+            type="button"
+            className="btn btn-icon"
+            title="بازگرداندن تنظیمات به حالت پیش‌فرض"
+            aria-label="بازگرداندن تنظیمات به حالت پیش‌فرض"
+            onClick={() => {
+              setSettings((current) => ({ ...DEFAULT_VIDEO_SETTINGS, format: current.format, audio: current.audio }));
+              toast.info('تنظیمات به حالت پیش‌فرض برگشت. فرمت و صدا با توجه به مرورگر تو انتخاب شد.');
+            }}
+          >
+            <RotateCcw size={14} />
+          </button>
+        </div>
       </div>
       <div className="panel-body">
         <Field
@@ -374,7 +433,7 @@ export default function VideoTool() {
           value={QUALITY_PRESETS.find((q) => q.value === settings.quality)?.label}
           hint={
             settings.targetMB
-              ? 'با تعیین حجم هدف، کیفیت به‌صورت خودکار انتخاب می‌شود.'
+              ? 'با تعیین حجم هدف، بیت‌ریت خودکار حساب می‌شود و این گزینه کنار می‌رود.'
               : QUALITY_PRESETS.find((q) => q.value === settings.quality)?.desc
           }
         >
@@ -388,7 +447,15 @@ export default function VideoTool() {
 
         <Field
           label="فرمت خروجی"
-          hint={settings.format === 'webm' ? 'VP9 + Opus — مناسب وب' : 'H.264 + AAC — سازگار با همه دستگاه‌ها'}
+          hint={
+            settings.format === 'webm'
+              ? 'VP9 + Opus — کوچک‌تر و مناسب وب، ولی برخی برنامه‌های قدیمی آن را باز نمی‌کنند.'
+              : settings.format === 'mp4'
+                ? 'H.264 + AAC — سازگار با همهٔ دستگاه‌ها و شبکه‌های اجتماعی.'
+                : settings.format === 'hevc'
+                  ? 'H.265 — حجم کمتر با همان کیفیت، اما فقط روی دستگاه‌های جدید و با شتاب سخت‌افزاری.'
+                  : 'AV1 — جدیدترین کدک و کم‌حجم‌ترین، اما کدگذاری آن کندتر است.'
+          }
         >
           <Select
             label="فرمت خروجی"
@@ -401,7 +468,11 @@ export default function VideoTool() {
           />
         </Field>
 
-        <Field label="رزولوشن" value={settings.resolution === 'original' ? 'بدون تغییر' : `${settings.resolution}p`}>
+        <Field
+          label="رزولوشن"
+          value={settings.resolution === 'original' ? 'بدون تغییر' : `${settings.resolution}p`}
+          hint="بلندترین ضلع خروجی به این مقدار محدود می‌شود و ویدیوی کوچک‌تر بزرگ نمی‌شود. اگر حجم هدف بگذاری، رزولوشن در صورت نیاز خودکار هم کم می‌شود."
+        >
           <Select
             label="رزولوشن"
             value={settings.resolution}
@@ -410,41 +481,39 @@ export default function VideoTool() {
           />
         </Field>
 
-        <Field label="حجم هدف">
-          <div className="input-group">
-            <input
-              className="input"
-              type="number"
-              min={0.1}
-              step={0.1}
-              max={2000}
-              placeholder="بدون محدودیت"
-              value={settings.targetMB ?? ''}
-              onChange={(e) => {
-                const v = e.target.value.trim();
-                const n = v === '' ? null : Math.max(0, Number(v));
-                patchSettings({ targetMB: n && Number.isFinite(n) && n > 0 ? n : null });
-              }}
-              aria-label="حجم هدف به مگابایت"
-            />
-            <span className="input-suffix">MB</span>
-          </div>
+        <Field label="حجم هدف" hint="خالی بگذار تا فقط با کیفیت و رزولوشن فشرده شود. با عدد، خروجی تا این حجم کوچک می‌شود؛ رزولوشن و بیت‌ریت خودکار کم می‌شوند.">
+          <NumberField
+            ariaLabel="حجم هدف به مگابایت"
+            value={settings.targetMB}
+            min={TARGET_MIN}
+            max={TARGET_MAX}
+            step={0.1}
+            unit="MB"
+            placeholder="بدون محدودیت"
+            onChange={(targetMB) => patchSettings({ targetMB })}
+          />
           <div className="chips" style={{ marginTop: 8 }}>
             {TARGET_PRESETS.map((preset) => (
               <button
                 key={preset.value}
                 type="button"
                 className={`chip${settings.targetMB === preset.value ? ' active' : ''}`}
+                aria-pressed={settings.targetMB === preset.value}
                 onClick={() => patchSettings({ targetMB: settings.targetMB === preset.value ? null : preset.value })}
               >
                 {preset.label}
               </button>
             ))}
           </div>
-          <div className="field-hint">خروجی تا این حجم کوچک می‌شود؛ رزولوشن در صورت نیاز خودکار کم می‌شود.</div>
+          {settings.targetMB !== null && settings.targetMB !== undefined && (
+            <div className="field-note">
+              خروجی تقریباً {toFa(settings.targetMB)} مگابایت می‌شود. اگر رسیدن به این حجم ممکن نباشد، نزدیک‌ترین
+              حالت ساخته می‌شود و روی کارت فایل «به حجم هدف نرسید» می‌بینی.
+            </div>
+          )}
         </Field>
 
-        <Field label="حداکثر فریم بر ثانیه">
+        <Field label="حداکثر فریم بر ثانیه" hint="کم‌کردن نرخ فریم بیشترین اثر را روی حجم دارد. برای ویدیوی معمولی ۳۰ کافی است؛ ۲۴ برای فیلم و ۱۵ برای آموزش و اسلاید.">
           <Chips
             options={[
               { value: 0 as const, label: 'اصلی' },
@@ -475,13 +544,18 @@ export default function VideoTool() {
             onChange={(audio) => patchSettings({ audio })}
           />
           {settings.audio !== 'none' && (
-            <div style={{ marginTop: 8 }}>
+            <div style={{ marginTop: 10 }}>
+              <div className="field-label" style={{ marginBottom: 6 }}>
+                <span style={{ fontSize: 12 }}>کیفیت صدا</span>
+                <span className="field-value">{toFa(settings.audioBitrate)} kbps</span>
+              </div>
               <Select
                 label="بیتریت صدا"
                 value={settings.audioBitrate}
                 onChange={(audioBitrate) => patchSettings({ audioBitrate })}
-                options={[64, 96, 128, 192, 256, 320].map((v) => ({ value: v, label: `${v} kbps` }))}
+                options={AUDIO_BITRATES.map((v) => ({ value: v, label: `${v} kbps` }))}
               />
+              <div className="field-hint">۹۶ برای گفتار و پادکست، ۱۲۸ برای بیشتر ویدیوها، ۱۹۲ برای موسیقی.</div>
             </div>
           )}
         </Field>
@@ -524,7 +598,9 @@ export default function VideoTool() {
       <div className="panel-head">
         <div className="panel-title">
           <FileVideo size={16} /> فایل‌ها
-          <span className="count">{jobs.length}</span>
+          <span className="count" key={jobs.length}>
+            {jobs.length}
+          </span>
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
           {doneJobs.length > 0 && (
@@ -609,10 +685,11 @@ export default function VideoTool() {
                         ) : (
                           <span className="warn">حجم کم نشد</span>
                         )}
+                        <span className="badge">{outputExtension(job.result!.format).toUpperCase()}</span>
                         {job.result!.fits === false ? (
                           <span className="warn">به حجم هدف نرسید</span>
                         ) : settings.targetMB ? (
-                          <span className="save">زیر {settings.targetMB}MB</span>
+                          <span className="save">زیر {toFa(settings.targetMB)}MB</span>
                         ) : null}
                         {job.result!.note && <span className="warn">{job.result!.note}</span>}
                       </>
@@ -690,6 +767,11 @@ export default function VideoTool() {
                         />
                       </label>
                       <span style={{ fontSize: 11, color: 'var(--dim)' }}>ثانیه</span>
+                      {job.trimEnd !== undefined && job.trimStart !== undefined && job.trimEnd <= job.trimStart && (
+                        <span className="field-error" style={{ flexBasis: '100%', margin: 0 }}>
+                          <AlertTriangle size={12} /> پایان باید بعد از شروع باشد.
+                        </span>
+                      )}
                       <button
                         type="button"
                         className="chip"
@@ -792,6 +874,21 @@ export default function VideoTool() {
               />
             </>
           )}
+
+          <Guide
+            steps={[
+              'ویدیو را انتخاب کن یا اینجا رها کن؛ فایل از دستگاه تو بیرون نمی‌رود.',
+              'تنظیمات را انتخاب کن؛ ساده‌ترین راه، گذاشتن «حجم هدف» است.',
+              'فشرده‌سازی را بزن، نتیجه را مقایسه کن و دانلود کن.',
+            ]}
+            tips={[
+              'حجم هدف بیشترین کمک را می‌کند: بیت‌ریت و رزولوشن خودکار حساب می‌شوند.',
+              'برش بخش‌های اضافه قبل از فشرده‌سازی، بیشترین صرفه‌جویی را می‌دهد.',
+              'اگر صدا لازم نیست، «بدون صدا» را بزن؛ چند درصد کوچک‌تر می‌شود.',
+              'MP4 برای اشتراک‌گذاری مطمئن‌تر است؛ WebM معمولاً کوچک‌تر می‌شود.',
+              'برای ویدیوی خیلی بزرگ، مرورگر به حافظهٔ زیادی نیاز دارد؛ فایل‌ها را جدا فشرده کن.',
+            ]}
+          />
         </div>
         {settingsPanel}
       </div>

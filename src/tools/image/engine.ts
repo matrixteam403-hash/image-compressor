@@ -24,8 +24,17 @@ export const DEFAULT_IMAGE_SETTINGS: ImageSettings = {
 };
 
 export function isImageFile(file: File): boolean {
-  return /^image\/(jpeg|jpg|png|webp|avif|gif)$/i.test(file.type);
+  if (/^image\/(jpeg|jpg|png|webp|avif|gif)$/i.test(file.type)) return true;
+  // Some browsers hand over an empty type for AVIF/WebP files.
+  return /^(jpe?g|png|webp|avif|gif)$/i.test(file.name.split('.').pop() ?? '');
 }
+
+export const IMAGE_QUALITY_PRESETS = [
+  { value: 60, label: 'کوچک', hint: 'کوچک‌ترین حجم؛ برای پیش‌نمایش و تصویر پس‌زمینه.' },
+  { value: 75, label: 'متعادل', hint: 'تعادل خوب حجم و کیفیت برای وب.' },
+  { value: 80, label: 'پیش‌فرض', hint: 'انتخاب امن برای بیشتر عکس‌ها و شبکه‌های اجتماعی.' },
+  { value: 90, label: 'کیفیت بالا', hint: 'برای عکس مهم، متن ریز و چاپ.' },
+];
 
 function outputMime(file: File, format: ImageFormat): string {
   if (format === 'jpeg') return 'image/jpeg';
@@ -48,7 +57,7 @@ async function keepOriginal(file: File): Promise<CompressedImage> {
   const width = bitmap?.width ?? 0;
   const height = bitmap?.height ?? 0;
   bitmap?.close();
-  return { blob: file, width, height, mime: 'image/gif', keptOriginal: true };
+  return { blob: file, width, height, mime: file.type || 'image/gif', keptOriginal: true };
 }
 
 function canvasToBlob(canvas: HTMLCanvasElement, mime: string, quality: number): Promise<Blob> {
@@ -95,8 +104,6 @@ export async function compressImage(file: File, settings: ImageSettings): Promis
       ctx.drawImage(bitmap, 0, 0, width, height);
       const blob = await canvasToBlob(canvas, mime, settings.quality);
       if (!best || blob.size < best.blob.size) best = { blob, mime };
-      // A JPEG result already below the source means no need to try WebP.
-      if (mime !== 'image/webp' && blob.size < file.size * 0.85) break;
     }
 
     const chosen = best!;

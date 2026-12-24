@@ -20,6 +20,8 @@
   --radius: 18px;
   --radius-sm: 12px;
   --shadow: 0 24px 60px -30px rgba(0, 0, 0, 0.9);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --font: 'Vazirmatn Variable', 'Vazirmatn', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --mono: 'SF Mono', ui-monospace, 'Cascadia Code', Menlo, monospace;
   color-scheme: dark;
@@ -1365,6 +1367,588 @@ input[type='range']::-moz-range-thumb {
   font-family: var(--mono);
 }
 
+/* ============================================================
+   Motion: entrance, feedback and micro-interactions
+   Only transform/opacity animate so phones stay smooth.
+   ============================================================ */
+
+.tool-view {
+  animation: view-in 0.36s var(--ease-out) both;
+}
+
+@keyframes view-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.995);
+  }
+}
+
+/* File cards arrive one after another, like a stack settling. */
+.job {
+  animation: job-in 0.4s var(--ease-out) both;
+  will-change: transform, opacity;
+}
+
+.job-list .job:nth-child(2) {
+  animation-delay: 40ms;
+}
+.job-list .job:nth-child(3) {
+  animation-delay: 80ms;
+}
+.job-list .job:nth-child(4) {
+  animation-delay: 120ms;
+}
+.job-list .job:nth-child(5) {
+  animation-delay: 160ms;
+}
+.job-list .job:nth-child(n + 6) {
+  animation-delay: 190ms;
+}
+
+@keyframes job-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+}
+
+.job:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 18px 34px -28px #000;
+}
+
+.job,
+.job-thumb img {
+  transition: transform 0.22s var(--ease-out), border-color 0.18s ease, background 0.18s ease,
+    box-shadow 0.22s ease;
+}
+
+/* A finished card gets one soft flash, then stays green-tinted. */
+.job.done {
+  animation: job-in 0.4s var(--ease-out) both, done-glow 1.1s ease-out;
+}
+
+@keyframes done-glow {
+  0% {
+    box-shadow: 0 0 0 0 rgba(74, 222, 128, 0);
+  }
+  35% {
+    box-shadow: 0 0 0 4px rgba(74, 222, 128, 0.14);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(74, 222, 128, 0);
+  }
+}
+
+.job-thumb {
+  overflow: hidden;
+}
+
+.job-thumb img {
+  transition: transform 0.4s var(--ease-out), opacity 0.3s ease;
+}
+
+.job-thumb:hover img {
+  transform: scale(1.08);
+}
+
+.job-thumb::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(120deg, transparent 30%, rgba(255, 255, 255, 0.18) 50%, transparent 70%);
+  transform: translateX(-120%);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  pointer-events: none;
+}
+
+.job:hover .job-thumb::after {
+  opacity: 1;
+  animation: shine 0.9s var(--ease-out);
+}
+
+@keyframes shine {
+  to {
+    transform: translateX(120%);
+  }
+}
+
+/* ---------- Progress ---------- */
+
+.progress span {
+  transition: width 0.28s var(--ease-out);
+  overflow: hidden;
+}
+
+.progress span::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, 0.55) 50%, transparent 80%);
+  transform: translateX(-100%);
+  animation: progress-sheen 1.4s ease-in-out infinite;
+}
+
+@keyframes progress-sheen {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+.progress.indeterminate span::after {
+  animation: none;
+}
+
+.spin {
+  animation: spin 0.85s linear infinite;
+}
+
+/* ---------- Buttons ---------- */
+
+.btn {
+  position: relative;
+  overflow: hidden;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.14s var(--ease-spring),
+    box-shadow 0.2s ease, color 0.16s ease;
+}
+
+.btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(0) scale(0.97);
+}
+
+.btn-primary::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, 0.45) 50%, transparent 65%);
+  transform: translateX(-140%);
+  pointer-events: none;
+}
+
+.btn-primary:hover:not(:disabled)::after {
+  animation: sheen 0.75s var(--ease-out);
+}
+
+@keyframes sheen {
+  to {
+    transform: translateX(140%);
+  }
+}
+
+.btn-primary:disabled::after {
+  display: none;
+}
+
+.btn-icon:active:not(:disabled) {
+  transform: scale(0.9);
+}
+
+/* ---------- Chips, tabs, toggles ---------- */
+
+.chip {
+  transition: transform 0.16s var(--ease-spring), background 0.18s ease, border-color 0.18s ease,
+    color 0.18s ease, box-shadow 0.2s ease;
+}
+
+.chip:hover:not(.active) {
+  transform: translateY(-1px);
+}
+
+.chip.active {
+  animation: chip-pop 0.28s var(--ease-spring);
+}
+
+@keyframes chip-pop {
+  40% {
+    transform: scale(1.05);
+  }
+}
+
+.switch-tab {
+  transition: color 0.2s ease, background 0.24s var(--ease-out), transform 0.2s var(--ease-out);
+}
+
+.switch-tab:active {
+  transform: scale(0.98);
+}
+
+.switch-tab.active {
+  animation: tab-glow 0.45s var(--ease-out);
+}
+
+@keyframes tab-glow {
+  from {
+    box-shadow: 0 0 0 0 rgba(255, 106, 26, 0.45);
+  }
+}
+
+.toggle.on {
+  box-shadow: 0 0 0 3px rgba(255, 106, 26, 0.12);
+}
+
+/* ---------- Drop zone ---------- */
+
+.drop {
+  transition: border-color 0.22s ease, background 0.28s ease, transform 0.28s var(--ease-out),
+    box-shadow 0.3s ease;
+}
+
+.drop:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 26px 50px -38px rgba(255, 106, 26, 0.8);
+}
+
+.drop:hover .drop-flame {
+  transform: translateY(-2px) scale(1.05);
+}
+
+.drop.over {
+  transform: translateY(-3px) scale(1.008);
+  box-shadow: 0 0 0 3px rgba(255, 106, 26, 0.16), 0 30px 60px -40px rgba(255, 106, 26, 0.9);
+  animation: drop-pulse 1.1s ease-in-out infinite;
+}
+
+.drop:hover .drop h2 {
+  color: #ffd7b8;
+}
+
+.drop h2 {
+  transition: color 0.24s ease;
+}
+
+.drop-formats {
+  transition: color 0.24s ease;
+}
+
+.drop.over .drop-formats {
+  color: var(--orange-2);
+}
+
+@keyframes drop-pulse {
+  50% {
+    border-color: rgba(255, 106, 26, 0.65);
+  }
+}
+
+/* ---------- Modal ---------- */
+
+.modal-backdrop {
+  animation: fade 0.22s ease both;
+}
+
+.modal {
+  animation: modal-in 0.34s var(--ease-out) both;
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+}
+
+.compare figure {
+  animation: view-in 0.4s var(--ease-out) both;
+}
+
+.compare figure:nth-child(2) {
+  animation-delay: 70ms;
+}
+
+.compare img,
+.compare video {
+  transition: transform 0.35s var(--ease-out), border-color 0.25s ease;
+}
+
+.compare figure:hover img,
+.compare figure:hover video {
+  transform: scale(1.015);
+  border-color: var(--orange-line);
+}
+
+/* ---------- Toast ---------- */
+
+.toast {
+  animation: toast-in 0.32s var(--ease-out) both;
+  backdrop-filter: blur(6px);
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+}
+
+/* ---------- Highlights ---------- */
+
+.highlight {
+  animation: view-in 0.45s var(--ease-out) both;
+  transition: transform 0.24s var(--ease-out), border-color 0.2s ease, background 0.2s ease;
+}
+
+.highlight:nth-child(1) {
+  animation-delay: 40ms;
+}
+.highlight:nth-child(2) {
+  animation-delay: 100ms;
+}
+.highlight:nth-child(3) {
+  animation-delay: 160ms;
+}
+
+.highlight:hover {
+  transform: translateY(-2px);
+  border-color: var(--line-strong);
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.highlight:hover svg {
+  animation: flame-wiggle 0.6s var(--ease-out);
+}
+
+@keyframes flame-wiggle {
+  35% {
+    transform: rotate(-8deg) scale(1.12);
+  }
+  70% {
+    transform: rotate(5deg) scale(1.04);
+  }
+}
+
+/* ---------- Numbers and badges ---------- */
+
+.count {
+  animation: pop 0.3s var(--ease-spring);
+}
+
+@keyframes pop {
+  from {
+    transform: scale(0.7);
+    opacity: 0;
+  }
+}
+
+.stat strong {
+  transition: color 0.2s ease;
+}
+
+.empty-note {
+  animation: fade 0.3s ease both;
+}
+
+/* ---------- Guide ---------- */
+
+.guide {
+  margin-top: 16px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, rgba(255, 106, 26, 0.06), rgba(255, 255, 255, 0.012));
+  animation: view-in 0.4s var(--ease-out) both;
+}
+
+.guide-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 16px;
+  counter-reset: none;
+}
+
+.guide-step {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.6;
+  animation: view-in 0.4s var(--ease-out) both;
+  animation-delay: calc(60ms + var(--i) * 60ms);
+}
+
+.guide-num {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #1a0b00;
+  background: linear-gradient(140deg, var(--orange-2), var(--orange));
+  box-shadow: 0 6px 14px -8px rgba(255, 106, 26, 0.9);
+}
+
+.guide-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 12px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  transition: color 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+}
+
+.guide-toggle:hover,
+.guide-toggle.open {
+  color: var(--orange-2);
+  background: rgba(255, 255, 255, 0.035);
+  border-color: var(--line);
+}
+
+.guide-chevron {
+  transition: transform 0.26s var(--ease-out);
+}
+
+.guide-toggle.open .guide-chevron {
+  transform: rotate(180deg);
+}
+
+.guide-tips {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.34s var(--ease-out);
+}
+
+.guide-tips.open {
+  grid-template-rows: 1fr;
+}
+
+.guide-tips-inner {
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.26s ease;
+}
+
+.guide-tips.open .guide-tips-inner {
+  opacity: 1;
+}
+
+.guide-tips ul {
+  margin: 10px 0 0;
+  padding-inline-start: 18px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.85;
+}
+
+.guide-tips li + li {
+  margin-top: 4px;
+}
+
+.guide-tips li::marker {
+  color: var(--orange);
+}
+
+/* ---------- Settings extras ---------- */
+
+.settings-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.saved-pip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  color: var(--green);
+  opacity: 0.85;
+  animation: pip-in 0.5s var(--ease-out) both;
+}
+
+@keyframes pip-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+}
+
+.field.has-error .field-label {
+  color: #ffd0a0;
+}
+
+.input.invalid,
+.input-group.invalid .input {
+  border-color: rgba(248, 113, 113, 0.55);
+  background: rgba(248, 113, 113, 0.06);
+}
+
+.field-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 7px;
+  font-size: 11.5px;
+  color: #fca5a5;
+  animation: shake-in 0.32s var(--ease-out);
+}
+
+.field-error svg {
+  flex-shrink: 0;
+  color: var(--red);
+}
+
+@keyframes shake-in {
+  0% {
+    opacity: 0;
+    transform: translateX(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateX(-3px);
+  }
+  60% {
+    transform: translateX(2px);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
+.number-field {
+  display: grid;
+  gap: 0;
+}
+
+.input-check {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  border-radius: 10px;
+  border: 1px solid rgba(74, 222, 128, 0.28);
+  background: rgba(74, 222, 128, 0.1);
+  color: var(--green);
+  animation: pop 0.3s var(--ease-spring);
+}
+
+.field-note {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px dashed var(--orange-line);
+  background: rgba(255, 106, 26, 0.07);
+  color: #f6c9a8;
+  font-size: 11.5px;
+  line-height: 1.7;
+  animation: view-in 0.28s var(--ease-out) both;
+}
+
 /* ---------- Responsive ---------- */
 @media (max-width: 980px) {
   .workspace {
@@ -1518,11 +2102,39 @@ input[type='range']::-moz-range-thumb {
   }
 }
 
+@media (max-width: 760px) {
+  .guide-steps {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}
+
+@media (max-width: 520px) {
+  .guide {
+    padding: 14px;
+  }
+  .btn:hover:not(:disabled) {
+    transform: none;
+  }
+  .job:hover {
+    transform: none;
+  }
+  .drop:hover {
+    transform: none;
+  }
+  .compare figure:hover img,
+  .compare figure:hover video {
+    transform: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
   }
 }

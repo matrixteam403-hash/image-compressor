@@ -1,24 +1,34 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { AlertTriangle, Check } from 'lucide-react';
 
 export function Field({
   label,
   value,
   hint,
+  error,
   children,
 }: {
   label: string;
   value?: ReactNode;
   hint?: string;
+  error?: string;
   children: ReactNode;
 }) {
   return (
-    <div className="field">
+    <div className={`field${error ? ' has-error' : ''}`}>
       <div className="field-label">
         <span>{label}</span>
         {value !== undefined && <span className="field-value">{value}</span>}
       </div>
       {children}
-      {hint && <div className="field-hint">{hint}</div>}
+      {error ? (
+        <div className="field-error" role="alert">
+          <AlertTriangle size={12} />
+          <span>{error}</span>
+        </div>
+      ) : (
+        hint && <div className="field-hint">{hint}</div>
+      )}
     </div>
   );
 }
@@ -30,26 +40,31 @@ export function Chips<T extends string | number>({
   block,
   className = '',
 }: {
-  options: { value: T; label: string; title?: string }[];
+  options: { value: T; label: string; title?: string; hint?: string }[];
   value: T;
   onChange: (value: T) => void;
   block?: boolean;
   className?: string;
 }) {
+  const active = options.find((option) => option.value === value);
   return (
-    <div className={`chips ${className}`.trim()}>
-      {options.map((option) => (
-        <button
-          key={String(option.value)}
-          type="button"
-          title={option.title}
-          className={`chip${block ? ' block' : ''}${option.value === value ? ' active' : ''}`}
-          onClick={() => onChange(option.value)}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
+    <>
+      <div className={`chips ${className}`.trim()} role="group">
+        {options.map((option) => (
+          <button
+            key={String(option.value)}
+            type="button"
+            title={option.title ?? option.hint}
+            aria-pressed={option.value === value}
+            className={`chip${block ? ' block' : ''}${option.value === value ? ' active' : ''}`}
+            onClick={() => onChange(option.value)}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+      {active?.hint && <div className="field-hint">{active.hint}</div>}
+    </>
   );
 }
 
@@ -96,10 +111,20 @@ export function ToggleRow({
 }) {
   return (
     <div className="field">
-      <button type="button" className="toggle-row" role="switch" aria-checked={checked} onClick={() => onChange(!checked)}>
+      <button
+        type="button"
+        className="toggle-row"
+        role="switch"
+        aria-checked={checked}
+        onClick={() => onChange(!checked)}
+      >
         <span style={{ textAlign: 'start' }}>
           <span style={{ display: 'block', fontSize: 13, fontWeight: 600 }}>{label}</span>
-          {hint && <span className="field-hint" style={{ display: 'block' }}>{hint}</span>}
+          {hint && (
+            <span className="field-hint" style={{ display: 'block' }}>
+              {hint}
+            </span>
+          )}
         </span>
         <span className={`toggle${checked ? ' on' : ''}`} />
       </button>
@@ -130,6 +155,7 @@ export function Slider({
       <input
         type="range"
         aria-label={ariaLabel}
+        aria-valuetext={`${value}${suffix}`}
         min={min}
         max={max}
         step={step}
@@ -139,10 +165,112 @@ export function Slider({
         }}
         onChange={(e) => onChange(Number(e.target.value))}
       />
-      <span className="slider-number">
+      <span className="slider-number" key={value}>
         {value}
         {suffix}
       </span>
+    </div>
+  );
+}
+
+/**
+ * Number input that accepts free typing (so "0." does not fight the user),
+ * reports only valid values, and shows the reason when the value is out of range.
+ */
+export function NumberField({
+  value,
+  onChange,
+  min,
+  max,
+  step = 1,
+  unit,
+  ariaLabel,
+  placeholder,
+}: {
+  value: number | null;
+  onChange: (value: number | null) => void;
+  min: number;
+  max: number;
+  step?: number;
+  unit?: string;
+  ariaLabel: string;
+  placeholder?: string;
+}) {
+  const [text, setText] = useState(value === null ? '' : String(value));
+  const [error, setError] = useState<string | null>(null);
+
+  // Follow outside changes (preset chips, reset) without overwriting typing.
+  useEffect(() => {
+    const current = text.trim() === '' ? null : Number(text.replace(',', '.'));
+    if (value === null && text.trim() === '') return;
+    if (value !== null && current === value) return;
+    setText(value === null ? '' : String(value));
+    setError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+
+  function commit(raw: string) {
+    setText(raw);
+    const trimmed = raw.trim();
+    if (trimmed === '') {
+      setError(null);
+      onChange(null);
+      return;
+    }
+    const numeric = Number(trimmed.replace(',', '.'));
+    if (!Number.isFinite(numeric)) {
+      setError('یک عدد بنویس.');
+      onChange(null);
+      return;
+    }
+    if (numeric < min) {
+      setError(`کوچک‌تر از ${min} ممکن نیست.`);
+      onChange(null);
+      return;
+    }
+    if (numeric > max) {
+      setError(`بیشتر از ${max} ممکن نیست.`);
+      onChange(null);
+      return;
+    }
+    setError(null);
+    onChange(numeric);
+  }
+
+  const valid = error === null && (value === null || (value >= min && value <= max));
+
+  return (
+    <div className="number-field">
+      <div className={`input-group${error ? ' invalid' : ''}`}>
+        <input
+          className={`input${error ? ' invalid' : ''}`}
+          type="number"
+          inputMode="decimal"
+          aria-label={ariaLabel}
+          aria-invalid={error ? true : undefined}
+          min={min}
+          max={max}
+          step={step}
+          placeholder={placeholder}
+          value={text}
+          onChange={(e) => commit(e.target.value)}
+          onBlur={() => {
+            if (text.trim() === '') setError(null);
+          }}
+        />
+        {unit && <span className="input-suffix">{unit}</span>}
+        {valid && value !== null && (
+          <span className="input-check" aria-hidden="true">
+            <Check size={13} />
+          </span>
+        )}
+      </div>
+      {error && (
+        <div className="field-error" role="alert">
+          <AlertTriangle size={12} />
+          <span>{error}</span>
+        </div>
+      )}
     </div>
   );
 }
