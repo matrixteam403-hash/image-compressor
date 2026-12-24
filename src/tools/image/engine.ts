@@ -49,6 +49,9 @@ function outputMime(file: File, format: ImageFormat): string {
 export function outputExtension(mime: string): string {
   if (mime === 'image/webp') return 'webp';
   if (mime === 'image/png') return 'png';
+  // An animated GIF is kept as-is, so the download must keep its .gif name.
+  if (mime === 'image/gif') return 'gif';
+  if (mime === 'image/avif') return 'avif';
   return 'jpg';
 }
 

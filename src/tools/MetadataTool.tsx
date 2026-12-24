@@ -171,12 +171,13 @@ export default function MetadataTool() {
     }));
     const zip = await makeZip(entries, 'ember-clean');
     downloadBlob(zip, 'ember-clean.zip');
-    toast.ok(`${done.length} فایل تمیز در یک ZIP دانلود شد.`);
+    toast.ok(`${toFa(done.length)} فایل تمیز در یک ZIP دانلود شد.`);
   }
 
   const ready = jobs.filter((j) => j.status === 'ready').length;
   const doneJobs = jobs.filter((j) => j.status === 'done' && j.result);
   const foundCount = jobs.reduce((sum, j) => sum + (j.report?.findings.length ?? 0), 0);
+  const savedBytes = doneJobs.reduce((sum, j) => sum + Math.max(0, j.file.size - j.result!.blob.size), 0);
   const hasFiles = jobs.length > 0;
 
   const actionPanel = (
@@ -201,12 +202,21 @@ export default function MetadataTool() {
           <span>متادیتای پیداشده</span>
           <strong style={{ fontSize: 14 }}>{foundCount} مورد</strong>
         </div>
-        <div className="stat" style={{ justifyContent: 'space-between', display: 'flex', marginBottom: 16 }}>
+        <div
+          className="stat"
+          style={{ justifyContent: 'space-between', display: 'flex', marginBottom: savedBytes > 0 ? 10 : 16 }}
+        >
           <span>تمیزشده</span>
           <strong style={{ fontSize: 14 }} className="green">
             {doneJobs.length}
           </strong>
         </div>
+        {savedBytes > 0 && (
+          <div className="stat" style={{ justifyContent: 'space-between', display: 'flex', marginBottom: 16 }}>
+            <span>حجم کمتر</span>
+            <strong style={{ fontSize: 14 }}>{formatBytes(savedBytes)}</strong>
+          </div>
+        )}
 
         <div className="note">
           <AlertTriangle size={16} />
