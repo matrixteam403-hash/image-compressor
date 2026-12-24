@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Flame, Image as ImageIcon, ShieldCheck, Video, Zap, Lock, BadgeCheck } from 'lucide-react';
 import { Toaster } from './lib/toast';
 import VideoTool from './tools/VideoTool';
@@ -6,6 +6,18 @@ import ImageTool from './tools/ImageTool';
 import MetadataTool from './tools/MetadataTool';
 
 type Tool = 'video' | 'image' | 'meta';
+const TAB_KEY = 'ember-tab-v1';
+
+/** The last open tool, so a reload lands where the user was. */
+function readTab(): Tool {
+  try {
+    const saved = localStorage.getItem(TAB_KEY);
+    if (saved === 'video' || saved === 'image' || saved === 'meta') return saved;
+  } catch {
+    // storage can be blocked; the default tab is fine
+  }
+  return 'video';
+}
 
 const TABS: { id: Tool; label: string; short: string; icon: typeof Video }[] = [
   { id: 'video', label: 'فشرده‌سازی ویدیو', short: 'ویدیو', icon: Video },
@@ -14,7 +26,15 @@ const TABS: { id: Tool; label: string; short: string; icon: typeof Video }[] = [
 ];
 
 export default function App() {
-  const [tool, setTool] = useState<Tool>('video');
+  const [tool, setTool] = useState<Tool>(readTab);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(TAB_KEY, tool);
+    } catch {
+      // ignore
+    }
+  }, [tool]);
 
   return (
     <div className="app">
