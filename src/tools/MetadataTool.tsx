@@ -64,6 +64,10 @@ export default function MetadataTool() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [running, setRunning] = useState(false);
   const filesRef = useRef<HTMLInputElement>(null);
+  /** Files the user removed or cleared, so a running clean can skip them. */
+  const droppedRef = useRef<Set<string>>(new Set());
+  /** Bumped by a clear, so an old run stays quiet at the end. */
+  const generationRef = useRef(0);
 
   function update(id: string, patch: Partial<Job>) {
     setJobs((prev) => prev.map((job) => (job.id === id ? { ...job, ...patch } : job)));
@@ -101,13 +105,17 @@ export default function MetadataTool() {
       return;
     }
     setRunning(true);
+    const generation = generationRef.current;
     let cleaned = 0;
     let verifiedCount = 0;
 
     for (const job of queue) {
+      if (droppedRef.current.has(job.id)) continue;
       update(job.id, { status: 'cleaning', percent: 0, error: undefined });
       try {
         const result = await cleanFile(job.file, (percent) => update(job.id, { percent }));
+        // The file left the list while it was being cleaned; drop the result.
+        if (droppedRef.current.has(job.id)) continue;
         const url = URL.createObjectURL(result.blob);
 
         let verified: boolean | null = null;
@@ -128,7 +136,7 @@ export default function MetadataTool() {
       }
     }
     setRunning(false);
-    if (cleaned > 0) {
+    if (cleaned > 0 && generationRef.current === generation) {
       toast.ok(
         verifiedCount > 0
           ? `${toFa(cleaned)} فایل تمیز شد؛ ${toFa(verifiedCount)} فایل دوباره بررسی شد و متادیتایی پیدا نشد.`
@@ -138,6 +146,7 @@ export default function MetadataTool() {
   }
 
   function removeJob(id: string) {
+    droppedRef.current.add(id);
     setJobs((prev) => {
       const job = prev.find((j) => j.id === id);
       if (job) {
@@ -149,7 +158,9 @@ export default function MetadataTool() {
   }
 
   function clearAll() {
+    generationRef.current++;
     for (const job of jobs) {
+      droppedRef.current.add(job.id);
       URL.revokeObjectURL(job.url);
       if (job.result) URL.revokeObjectURL(job.result.url);
     }
@@ -229,7 +240,7 @@ export default function MetadataTool() {
       <div className="settings-footer">
         <button type="button" className="btn btn-primary btn-lg" disabled={running || ready === 0} onClick={cleanAll}>
           {running ? <Loader2 size={17} className="spin" /> : <Eraser size={17} />}
-          {running ? 'در حال پاک‌سازی…' : `پاک‌سازی همه (${ready})`}
+          {running ? 'در حال پاک‌سازی…' : `پاک‌سازی همه (${toFa(ready)})`}
         </button>
         {doneJobs.length > 1 && (
           <button type="button" className="btn btn-lg" style={{ marginTop: 8 }} onClick={downloadAll}>

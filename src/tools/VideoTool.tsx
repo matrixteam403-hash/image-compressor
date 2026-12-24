@@ -590,7 +590,7 @@ export default function VideoTool() {
           onClick={startAll}
         >
           {running ? <Loader2 size={17} className="spin" /> : <Video size={17} />}
-          {running ? 'در حال فشرده‌سازی…' : `فشرده‌سازی ${toRun > 0 ? `(${toRun})` : ''}`}
+          {running ? 'در حال فشرده‌سازی…' : `فشرده‌سازی ${toRun > 0 ? `(${toFa(toRun)})` : ''}`}
         </button>
         {running && (
           <button

@@ -97,6 +97,10 @@ export default function ImageTool() {
   const settingsRef = useRef(settings);
   const chainRef = useRef<Promise<void>>(Promise.resolve());
   const filesRef = useRef<HTMLInputElement>(null);
+  /** Files the user removed or cleared, so a running queue can skip them. */
+  const droppedRef = useRef<Set<string>>(new Set());
+  /** Bumped by a clear, so an old queue stays quiet at the end. */
+  const generationRef = useRef(0);
 
   useEffect(() => {
     settingsRef.current = settings;
@@ -125,11 +129,15 @@ export default function ImageTool() {
 
   function queue(list: Job[]) {
     chainRef.current = chainRef.current.then(async () => {
+      const generation = generationRef.current;
       const summary = { done: 0, saved: 0, before: 0 };
       for (const job of list) {
+        if (droppedRef.current.has(job.id)) continue;
         update(job.id, { status: 'running', percent: 0, error: undefined });
         try {
           const result = await compressImage(job.file, settingsRef.current);
+          // The file left the list while it was encoding; drop the result.
+          if (droppedRef.current.has(job.id)) continue;
           const url = URL.createObjectURL(result.blob);
           summary.done++;
           summary.before += job.file.size;
@@ -150,7 +158,7 @@ export default function ImageTool() {
           update(job.id, { status: 'error', percent: 0, error: errorText(error) });
         }
       }
-      if (summary.done > 0) {
+      if (summary.done > 0 && generationRef.current === generation) {
         const percent = savedPercent(summary.before, summary.before - summary.saved);
         toast.ok(
           `${toFa(summary.done)} تصویر فشرده شد؛ ${formatBytes(summary.saved)} کمتر (${toFa(percent)}٪).`,
@@ -188,6 +196,7 @@ export default function ImageTool() {
   }
 
   function removeJob(id: string) {
+    droppedRef.current.add(id);
     setJobs((prev) => {
       const job = prev.find((j) => j.id === id);
       if (job) {
@@ -199,11 +208,15 @@ export default function ImageTool() {
   }
 
   function clearAll() {
+    const busy = jobs.some((job) => job.status === 'running');
+    generationRef.current++;
     for (const job of jobs) {
+      droppedRef.current.add(job.id);
       URL.revokeObjectURL(job.url);
       if (job.result) URL.revokeObjectURL(job.result.url);
     }
     setJobs([]);
+    if (busy) toast.info('فشرده‌سازی متوقف شد.');
   }
 
   function downloadJob(job: Job) {
