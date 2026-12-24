@@ -755,6 +755,12 @@ input[type='range']::-moz-range-thumb {
   border-radius: 0 0 var(--radius) var(--radius);
 }
 
+/* Reason shown under a button that waits for a file. */
+.settings-footer .footer-hint {
+  margin-top: 8px;
+  text-align: center;
+}
+
 /* ---------- Buttons ---------- */
 .btn {
   display: inline-flex;

@@ -365,6 +365,7 @@ export default function ImageTool() {
           {running ? <Loader2 size={17} className="spin" /> : <RefreshCw size={16} />}
           {running ? 'در حال فشرده‌سازی…' : autoApplied ? 'اعمال دوباره' : 'اعمال روی همه'}
         </button>
+        {!hasFiles && <div className="field-hint footer-hint">اول یک تصویر اضافه کن تا این دکمه فعال شود.</div>}
       </div>
     </div>
   );
@@ -379,7 +380,7 @@ export default function ImageTool() {
                 <div className="panel-title">
                   <ImageIcon size={16} /> تصاویر
                   <span className="count" key={jobs.length}>
-                    {jobs.length}
+                    {toFa(jobs.length)}
                   </span>
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>
@@ -412,7 +413,7 @@ export default function ImageTool() {
                 {doneJobs.length > 0 && (
                   <div className="stats" key={doneJobs.length} style={{ margin: '4px 6px 12px' }}>
                     <div className="stat">
-                      <strong>{doneJobs.length}</strong> از {jobs.length} فشرده شد
+                      <strong>{toFa(doneJobs.length)}</strong> از {toFa(jobs.length)} فشرده شد
                     </div>
                     <div className="stat">
                       صرفه‌جویی: <strong className="green">{formatBytes(totalSaved)}</strong>

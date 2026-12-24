@@ -199,17 +199,17 @@ export default function MetadataTool() {
       <div className="panel-body">
         <div className="stat" style={{ justifyContent: 'space-between', display: 'flex', marginBottom: 10 }}>
           <span>فایل‌ها</span>
-          <strong style={{ fontSize: 14 }}>{jobs.length}</strong>
+          <strong style={{ fontSize: 14 }}>{toFa(jobs.length)}</strong>
         </div>
         <div className="stat" style={{ justifyContent: 'space-between', display: 'flex', marginBottom: 10 }}>
           <span>آمادهٔ پاک‌سازی</span>
           <strong style={{ fontSize: 14 }} className="orange">
-            {ready}
+            {toFa(ready)}
           </strong>
         </div>
         <div className="stat" style={{ justifyContent: 'space-between', display: 'flex', marginBottom: 10 }}>
           <span>متادیتای پیداشده</span>
-          <strong style={{ fontSize: 14 }}>{foundCount} مورد</strong>
+          <strong style={{ fontSize: 14 }}>{toFa(foundCount)} مورد</strong>
         </div>
         <div
           className="stat"
@@ -217,7 +217,7 @@ export default function MetadataTool() {
         >
           <span>تمیزشده</span>
           <strong style={{ fontSize: 14 }} className="green">
-            {doneJobs.length}
+            {toFa(doneJobs.length)}
           </strong>
         </div>
         {savedBytes > 0 && (
@@ -240,6 +240,7 @@ export default function MetadataTool() {
           {running ? <Loader2 size={17} className="spin" /> : <Eraser size={17} />}
           {running ? 'در حال پاک‌سازی…' : `پاک‌سازی همه (${toFa(ready)})`}
         </button>
+        {!hasFiles && <div className="field-hint footer-hint">اول یک فایل اضافه کن تا این دکمه فعال شود.</div>}
         {doneJobs.length > 1 && (
           <button type="button" className="btn btn-lg" style={{ marginTop: 8 }} onClick={downloadAll}>
             <Download size={16} /> دانلود همه در ZIP ({toFa(doneJobs.length)})
@@ -259,7 +260,7 @@ export default function MetadataTool() {
                 <div className="panel-title">
                   <FileCheck2 size={16} /> فایل‌ها
                   <span className="count" key={jobs.length}>
-            {jobs.length}
+            {toFa(jobs.length)}
           </span>
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>

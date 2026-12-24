@@ -597,6 +597,7 @@ export default function VideoTool() {
           {running ? <Loader2 size={17} className="spin" /> : <Video size={17} />}
           {running ? 'در حال فشرده‌سازی…' : `فشرده‌سازی ${toRun > 0 ? `(${toFa(toRun)})` : ''}`}
         </button>
+        {!hasFiles && <div className="field-hint footer-hint">اول یک ویدیو اضافه کن تا این دکمه فعال شود.</div>}
         {running && (
           <button
             type="button"
@@ -619,7 +620,7 @@ export default function VideoTool() {
         <div className="panel-title">
           <FileVideo size={16} /> فایل‌ها
           <span className="count" key={jobs.length}>
-            {jobs.length}
+            {toFa(jobs.length)}
           </span>
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
@@ -652,7 +653,7 @@ export default function VideoTool() {
         {doneJobs.length > 0 && (
           <div className="stats" key={doneJobs.length} style={{ margin: '4px 6px 12px' }}>
             <div className="stat">
-              <strong>{doneJobs.length}</strong> از {jobs.length} فشرده شد
+              <strong>{toFa(doneJobs.length)}</strong> از {toFa(jobs.length)} فشرده شد
             </div>
             <div className="stat">
               صرفه‌جویی: <strong className="green">{formatBytes(totalSaved)}</strong>

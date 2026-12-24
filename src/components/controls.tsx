@@ -1,5 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AlertTriangle, Check } from 'lucide-react';
+import { toFa } from '../lib/format';
 
 export function Field({
   label,
@@ -198,15 +199,21 @@ export function NumberField({
 }) {
   const [text, setText] = useState(value === null ? '' : String(value));
   const [error, setError] = useState<string | null>(null);
+  // The value this field last sent out. Anything else came from outside.
+  const sent = useRef<number | null>(value);
 
-  // Follow outside changes (preset chips, reset) without overwriting typing.
+  function report(next: number | null) {
+    sent.current = next;
+    onChange(next);
+  }
+
+  // Follow outside changes (preset chips, reset) without touching typing or
+  // an error the user is still fixing.
   useEffect(() => {
-    const current = text.trim() === '' ? null : Number(text.replace(',', '.'));
-    if (value === null && text.trim() === '') return;
-    if (value !== null && current === value) return;
+    if (value === sent.current) return;
+    sent.current = value;
     setText(value === null ? '' : String(value));
     setError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
 
   function commit(raw: string) {
@@ -214,27 +221,27 @@ export function NumberField({
     const trimmed = raw.trim();
     if (trimmed === '') {
       setError(null);
-      onChange(null);
+      report(null);
       return;
     }
     const numeric = Number(trimmed.replace(',', '.'));
     if (!Number.isFinite(numeric)) {
       setError('یک عدد بنویس.');
-      onChange(null);
+      report(null);
       return;
     }
     if (numeric < min) {
-      setError(`کوچک‌تر از ${min} ممکن نیست.`);
-      onChange(null);
+      setError(`کوچک‌تر از ${toFa(min)} ممکن نیست.`);
+      report(null);
       return;
     }
     if (numeric > max) {
-      setError(`بیشتر از ${max} ممکن نیست.`);
-      onChange(null);
+      setError(`بیشتر از ${toFa(max)} ممکن نیست.`);
+      report(null);
       return;
     }
     setError(null);
-    onChange(numeric);
+    report(numeric);
   }
 
   const valid = error === null && (value === null || (value >= min && value <= max));
