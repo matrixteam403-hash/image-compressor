@@ -98,6 +98,8 @@ interface Job {
     height: number;
     fits?: boolean;
     scaledDown?: boolean;
+    /** Size target the file was made for; the settings panel can change later. */
+    targetMB: number | null;
     format: OutputFormat;
     /** The browser refused the chosen codec, so this describes what changed. */
     note?: string;
@@ -329,6 +331,7 @@ export default function VideoTool() {
             height: result.height,
             fits: result.fits,
             scaledDown: result.scaledDown,
+            targetMB: used.targetMB ?? null,
             format: used.format,
             note,
           },
@@ -688,8 +691,8 @@ export default function VideoTool() {
                         <span className="badge">{outputExtension(job.result!.format).toUpperCase()}</span>
                         {job.result!.fits === false ? (
                           <span className="warn">به حجم هدف نرسید</span>
-                        ) : settings.targetMB ? (
-                          <span className="save">زیر {toFa(settings.targetMB)}MB</span>
+                        ) : job.result!.targetMB ? (
+                          <span className="save">زیر {toFa(job.result!.targetMB)}MB</span>
                         ) : null}
                         {job.result!.note && <span className="warn">{job.result!.note}</span>}
                       </>
