@@ -545,7 +545,8 @@ async function encodePass(
     },
     audio,
     ...(opts.trimEnd > opts.trimStart ? { trim: { start: opts.trimStart, end: opts.trimEnd } } : {}),
-    tags: settings.stripMetadata ? {} : undefined,
+    // `creationTime: null` keeps the muxer from stamping the current date.
+    tags: settings.stripMetadata ? { creationTime: null } : undefined,
     showWarnings: false,
   });
 
@@ -583,6 +584,26 @@ async function encodePass(
   return new Blob([target.buffer], { type: opts.container === 'mp4' ? 'video/mp4' : 'video/webm' });
 }
 
+/** Read the descriptive tags a container really holds, so the report is true. */
+export async function readVideoTags(file: File): Promise<{ key: string; bytes: number }[]> {
+  let input: Input | null = null;
+  try {
+    input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+    const tags = (await input.getMetadataTags()) as Record<string, unknown>;
+    const found: { key: string; bytes: number }[] = [];
+    for (const [key, value] of Object.entries(tags ?? {})) {
+      if (value === undefined || value === null || value === '') continue;
+      if (Array.isArray(value) && value.length === 0) continue;
+      found.push({ key, bytes: typeof value === 'string' ? value.length : 0 });
+    }
+    return found;
+  } catch {
+    return [];
+  } finally {
+    input?.dispose();
+  }
+}
+
 /** Remove container/track metadata without re-encoding the picture. */
 export async function stripVideoMetadata(file: File, onProgress: (percent: number) => void): Promise<Blob> {
   const container: 'mp4' | 'webm' = /\.webm$/i.test(file.name) || file.type.includes('webm') ? 'webm' : 'mp4';
@@ -593,7 +614,7 @@ export async function stripVideoMetadata(file: File, onProgress: (percent: numbe
     target,
   });
 
-  const conversion = await Conversion.init({ input, output, tags: {}, showWarnings: false });
+  const conversion = await Conversion.init({ input, output, tags: { creationTime: null }, showWarnings: false });
   if (!conversion.isValid) {
     throw new Error('این فایل را نمی‌توان بدون کدگذاری دوباره تمیز کرد. از ابزار فشرده‌سازی ویدیو استفاده کنید.');
   }

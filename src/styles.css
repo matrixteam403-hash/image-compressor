@@ -1744,6 +1744,12 @@ input[type='range']::-moz-range-thumb {
   transition: color 0.2s ease;
 }
 
+/* Chips that mark a saved or verified file pop once when they appear. */
+.badge.ok,
+.save {
+  animation: pop 0.28s var(--ease-spring);
+}
+
 /* The summary strip gets one small lift each time the finished count changes. */
 .stats {
   animation: stats-pop 0.34s var(--ease-spring) both;

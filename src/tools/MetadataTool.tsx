@@ -118,11 +118,9 @@ export default function MetadataTool() {
         if (droppedRef.current.has(job.id)) continue;
         const url = URL.createObjectURL(result.blob);
 
-        let verified: boolean | null = null;
-        if (job.kind === 'jpeg' || job.kind === 'png' || job.kind === 'webp' || job.kind === 'gif') {
-          const check = await analyzeMetadata(new File([result.blob], job.file.name, { type: result.mime }));
-          verified = check.findings.length === 0;
-        }
+        // Scan the result again, images and videos alike, so "verified" is real.
+        const check = await analyzeMetadata(new File([result.blob], job.file.name, { type: result.mime }));
+        const verified: boolean | null = check.findings.length === 0;
 
         cleaned++;
         if (verified === true) verifiedCount++;

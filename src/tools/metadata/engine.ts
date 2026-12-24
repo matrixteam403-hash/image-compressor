@@ -2,7 +2,7 @@
  * Lossless metadata removal for images (JPEG / PNG / WebP / GIF) plus
  * container-metadata removal for MP4 / MOV / WebM. Nothing leaves the browser.
  */
-import { stripVideoMetadata } from '../video/engine';
+import { readVideoTags, stripVideoMetadata } from '../video/engine';
 
 export type ImageKind = 'jpeg' | 'png' | 'webp' | 'gif' | 'avif' | 'heic' | 'mp4' | 'webm' | 'other';
 
@@ -19,6 +19,27 @@ export interface MetaReport {
 }
 
 const decoder = new TextDecoder('latin1');
+
+/** Persian names for the video tags Ember can read and remove. */
+const VIDEO_TAG_LABELS: Record<string, string> = {
+  title: 'عنوان',
+  description: 'توضیح',
+  artist: 'سازنده',
+  album: 'آلبوم',
+  albumArtist: 'هنرمند آلبوم',
+  genre: 'ژانر',
+  date: 'تاریخ',
+  creationTime: 'زمان ساخت',
+  comment: 'یادداشت',
+  lyrics: 'متن',
+  trackNumber: 'شمارهٔ قطعه',
+  tracksTotal: 'تعداد قطعه',
+  discNumber: 'شمارهٔ دیسک',
+  discsTotal: 'تعداد دیسک',
+  beatsPerMinute: 'ضرب در دقیقه',
+  images: 'تصویر جلد',
+  raw: 'برچسب خام',
+};
 
 export function sniff(file: File, head: Uint8Array): ImageKind {
   const ascii = decoder.decode(head);
@@ -209,7 +230,9 @@ export async function analyzeMetadata(file: File): Promise<MetaReport> {
     if (kind === 'webp') findings = analyzeWebp(buf);
     if (kind === 'gif') findings = analyzeGif(buf);
   } else if (kind === 'mp4' || kind === 'webm') {
-    findings = [{ label: 'متادیتای کانتینر (زمان، دستگاه، برچسب‌ها)', bytes: 0 }];
+    // Only list tags the container really holds; a clean file reports nothing.
+    const tags = await readVideoTags(file);
+    findings = tags.map((tag) => ({ label: VIDEO_TAG_LABELS[tag.key] ?? tag.key, bytes: tag.bytes }));
   }
 
   return {
