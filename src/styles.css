@@ -1428,6 +1428,11 @@ input[type='range']::-moz-range-thumb {
   animation: job-in 0.4s var(--ease-out) both, done-glow 1.1s ease-out;
 }
 
+/* A failed card shakes once, so the red message is noticed. */
+.job.failed {
+  animation: job-in 0.4s var(--ease-out) both, shake-in 0.32s var(--ease-out);
+}
+
 @keyframes done-glow {
   0% {
     box-shadow: 0 0 0 0 rgba(74, 222, 128, 0);

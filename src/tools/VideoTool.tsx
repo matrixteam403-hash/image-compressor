@@ -311,6 +311,11 @@ export default function VideoTool() {
     setRunning(true);
     const summary = { done: 0, saved: 0, before: 0 };
     for (const queued of queue) {
+      // An impossible cut would otherwise be ignored and the whole video encoded.
+      if (queued.trimStart !== undefined && queued.trimEnd !== undefined && queued.trimEnd <= queued.trimStart) {
+        update(queued.id, { status: 'error', percent: 0, error: 'پایان برش باید بعد از شروع باشد.' });
+        continue;
+      }
       const controller = new AbortController();
       abortRef.current.set(queued.id, controller);
       update(queued.id, { status: 'running', percent: 0, error: undefined, result: undefined });
