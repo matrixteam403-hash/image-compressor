@@ -605,7 +605,7 @@ export default function VideoTool() {
         <div style={{ display: 'flex', gap: 6 }}>
           {doneJobs.length > 0 && (
             <button type="button" className="btn btn-sm" onClick={downloadAll}>
-              <Download size={14} /> دانلود همه
+              <Download size={14} /> دانلود همه ({toFa(doneJobs.length)})
             </button>
           )}
           <button type="button" className="btn btn-sm" onClick={() => filesRef.current?.click()}>
@@ -630,7 +630,7 @@ export default function VideoTool() {
 
       <div className="panel-body tight">
         {doneJobs.length > 0 && (
-          <div className="stats" style={{ margin: '4px 6px 12px' }}>
+          <div className="stats" key={doneJobs.length} style={{ margin: '4px 6px 12px' }}>
             <div className="stat">
               <strong>{doneJobs.length}</strong> از {jobs.length} فشرده شد
             </div>

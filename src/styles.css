@@ -1739,6 +1739,18 @@ input[type='range']::-moz-range-thumb {
   transition: color 0.2s ease;
 }
 
+/* The summary strip gets one small lift each time the finished count changes. */
+.stats {
+  animation: stats-pop 0.34s var(--ease-spring) both;
+}
+
+@keyframes stats-pop {
+  from {
+    transform: translateY(5px) scale(0.99);
+    opacity: 0.55;
+  }
+}
+
 .empty-note {
   animation: fade 0.3s ease both;
 }

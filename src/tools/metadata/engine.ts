@@ -268,7 +268,23 @@ export function stripJpeg(buf: Uint8Array): Uint8Array {
   return concat(out);
 }
 
-const PNG_KEEP = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'gAMA', 'cHRM', 'sRGB', 'sBIT', 'bKGD']);
+// acTL/fcTL/fdAT are the animated PNG (APNG) frames. Dropping them would turn
+// an animation into one still picture, so they stay in the kept list.
+const PNG_KEEP = new Set([
+  'IHDR',
+  'PLTE',
+  'IDAT',
+  'IEND',
+  'tRNS',
+  'gAMA',
+  'cHRM',
+  'sRGB',
+  'sBIT',
+  'bKGD',
+  'acTL',
+  'fcTL',
+  'fdAT',
+]);
 
 export function stripPng(buf: Uint8Array): Uint8Array {
   const out: Uint8Array[] = [buf.subarray(0, 8)];

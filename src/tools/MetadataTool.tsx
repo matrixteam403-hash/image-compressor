@@ -233,7 +233,7 @@ export default function MetadataTool() {
         </button>
         {doneJobs.length > 1 && (
           <button type="button" className="btn btn-lg" style={{ marginTop: 8 }} onClick={downloadAll}>
-            <Download size={16} /> دانلود همه (ZIP)
+            <Download size={16} /> دانلود همه در ZIP ({toFa(doneJobs.length)})
           </button>
         )}
       </div>
@@ -256,7 +256,7 @@ export default function MetadataTool() {
                 <div style={{ display: 'flex', gap: 6 }}>
                   {doneJobs.length > 0 && (
                     <button type="button" className="btn btn-sm" onClick={downloadAll}>
-                      <Download size={14} /> دانلود همه
+                      <Download size={14} /> دانلود همه ({toFa(doneJobs.length)})
                     </button>
                   )}
                   <button type="button" className="btn btn-sm" onClick={() => filesRef.current?.click()}>
