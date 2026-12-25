@@ -96,6 +96,8 @@ interface Job {
     url: string;
     width: number;
     height: number;
+    /** Output length after a cut; the card must not show the source length. */
+    duration: number;
     fits?: boolean;
     scaledDown?: boolean;
     /** Size target the file was made for; the settings panel can change later. */
@@ -385,6 +387,7 @@ export default function VideoTool() {
             url,
             width: result.width,
             height: result.height,
+            duration: result.duration,
             fits: result.fits,
             scaledDown: result.scaledDown,
             targetMB: used.targetMB ?? null,
@@ -738,6 +741,10 @@ export default function VideoTool() {
             const done = job.status === 'done' && job.result;
             const saved = done ? savedPercent(job.file.size, job.result!.blob.size) : 0;
             const ext = job.file.name.split('.').pop()?.toUpperCase() ?? 'VIDEO';
+            // The chosen cut, so its length is known before the run starts.
+            const cutFrom = Math.max(0, job.trimStart ?? 0);
+            const cutTo = Math.min(job.trimEnd ?? job.info?.duration ?? 0, job.info?.duration ?? 0);
+            const cutLength = cutTo > cutFrom ? cutTo - cutFrom : 0;
             return (
               <div
                 key={job.id}
@@ -770,6 +777,13 @@ export default function VideoTool() {
                       <>
                         <span>→</span>
                         <span className="size">{formatBytes(job.result!.blob.size)}</span>
+                        {job.result!.duration > 0 &&
+                          job.info &&
+                          Math.abs(job.result!.duration - job.info.duration) > 0.5 && (
+                            <span className="num" title="طول خروجی">
+                              {formatDuration(job.result!.duration)}
+                            </span>
+                          )}
                         {/* The engine plans the frame size; the card must show what came out. */}
                         {job.result!.width > 0 &&
                           (job.result!.width !== job.info?.width || job.result!.height !== job.info?.height) && (
@@ -873,6 +887,11 @@ export default function VideoTool() {
                       <span style={{ fontSize: 11, color: 'var(--dim)' }}>
                         ثانیه{job.info && job.info.duration > 0 ? ` · طول ویدیو ${formatDuration(job.info.duration)}` : ''}
                       </span>
+                      {cutLength > 0.5 && (
+                        <span className="num" style={{ fontSize: 11, color: 'var(--orange-2)' }}>
+                          طول برش: {formatDuration(cutLength)}
+                        </span>
+                      )}
                       {job.trimEnd !== undefined && job.trimStart !== undefined && job.trimEnd <= job.trimStart && (
                         <span className="field-error" style={{ flexBasis: '100%', margin: 0 }}>
                           <AlertTriangle size={12} /> پایان باید بعد از شروع باشد.

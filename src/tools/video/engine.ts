@@ -55,6 +55,8 @@ export interface EncodeResult {
   blob: Blob;
   width: number;
   height: number;
+  /** Length of the output after the cut, in seconds. */
+  duration: number;
   passes: number;
   /** Output is at or under the requested target size. */
   fits?: boolean;
@@ -489,7 +491,7 @@ export async function compressVideo(
         }),
     });
 
-    last = { blob, width, height, passes, scaledDown };
+    last = { blob, width, height, duration: effectiveDuration, passes, scaledDown };
 
     if (!targetBytes) break;
 
@@ -514,6 +516,7 @@ export async function compressVideo(
     blob: chosen.blob,
     width: chosen.width,
     height: chosen.height,
+    duration: effectiveDuration,
     passes,
     fits: targetBytes ? chosen.blob.size <= targetBytes : undefined,
     scaledDown: chosen.scaledDown,
