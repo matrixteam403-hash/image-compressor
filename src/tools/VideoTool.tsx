@@ -131,9 +131,13 @@ export default function VideoTool() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [caps, setCaps] = useState<Capabilities | null>(null);
   const [running, setRunning] = useState(false);
+  /** "Stop all" was pressed; the queue must not start the next file. */
+  const [stopping, setStopping] = useState(false);
   const [compareId, setCompareId] = useState<string | null>(null);
 
   const abortRef = useRef(new Map<string, AbortController>());
+  /** Set by "stop all", so the loop breaks instead of starting the next file. */
+  const stopAllRef = useRef(false);
   /** Files the user removed or cleared, so a running queue can skip them. */
   const droppedRef = useRef<Set<string>>(new Set());
   /** Bumped by a clear, so an old queue stays quiet at the end. */
@@ -333,9 +337,12 @@ export default function VideoTool() {
     }
 
     setRunning(true);
+    stopAllRef.current = false;
     const generation = generationRef.current;
     const summary = { done: 0, saved: 0, before: 0 };
     for (const queued of queue) {
+      // "Stop all" was pressed while the last file ran: leave the rest alone.
+      if (stopAllRef.current) break;
       // The user cleared or removed this file; do not start it.
       if (droppedRef.current.has(queued.id)) continue;
       // An impossible cut would otherwise be ignored and the whole video encoded.
@@ -396,7 +403,10 @@ export default function VideoTool() {
       }
     }
     setRunning(false);
-    if (summary.done > 0 && generationRef.current === generation) {
+    setStopping(false);
+    if (stopAllRef.current && generationRef.current === generation) {
+      toast.info('صف متوقف شد.');
+    } else if (summary.done > 0 && generationRef.current === generation) {
       const percent = savedPercent(summary.before, summary.before - summary.saved);
       toast.ok(
         `${toFa(summary.done)} ویدیو آماده شد؛ ${formatBytes(summary.saved)} کمتر (${toFa(percent)}٪ صرفه‌جویی).`,
@@ -658,11 +668,15 @@ export default function VideoTool() {
             type="button"
             className="btn btn-lg"
             style={{ marginTop: 8 }}
+            disabled={stopping}
             onClick={() => {
+              stopAllRef.current = true;
+              setStopping(true);
               for (const c of abortRef.current.values()) c.abort();
             }}
           >
-            <X size={16} /> توقف همه
+            {stopping ? <Loader2 size={16} className="spin" /> : <X size={16} />}
+            {stopping ? 'در حال توقف…' : 'توقف همه'}
           </button>
         )}
       </div>
