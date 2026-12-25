@@ -605,7 +605,11 @@ export default function VideoTool() {
 
         <ToggleRow
           label="حذف متادیتا"
-          hint="اطلاعات دوربین، زمان و موقعیت مکانی پاک می‌شود."
+          hint={
+            settings.stripMetadata
+              ? 'اطلاعات دوربین، زمان و موقعیت مکانی پاک می‌شود.'
+              : 'عنوان، توضیح و تاریخ ساخت اصلی ویدیو در خروجی می‌ماند.'
+          }
           checked={settings.stripMetadata}
           onChange={(stripMetadata) => patchSettings({ stripMetadata })}
         />

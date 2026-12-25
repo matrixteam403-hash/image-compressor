@@ -17,6 +17,7 @@ import {
   canEncodeAudio,
   canEncodeVideo,
   type AudioCodec,
+  type MetadataTags,
   type Quality as QualityType,
   type VideoCodec,
 } from 'mediabunny';
@@ -455,6 +456,7 @@ export async function compressVideo(
       trimStart,
       trimEnd,
       rotate,
+
       signal,
       onProgress: (percent) =>
         onProgress({
@@ -516,6 +518,18 @@ async function encodePass(
     target,
   });
 
+  // The muxer copies the source tags but never the creation time; it stamps the
+  // current date instead. With metadata kept, the source date must be read and
+  // written back by hand. With it removed, no date is written at all.
+  let tags: TagsOption;
+  if (settings.stripMetadata) {
+    tags = { creationTime: null };
+  } else {
+    const sourceTags = await input.getMetadataTags().catch(() => null);
+    const sourceCreation = sourceTags?.creationTime ?? null;
+    tags = (inputTags) => ({ ...inputTags, creationTime: sourceCreation });
+  }
+
   const quality = QUALITY_MAP[settings.quality];
   const rateControl = opts.videoBitrate ? { bitrate: opts.videoBitrate } : { quality };
 
@@ -545,8 +559,7 @@ async function encodePass(
     },
     audio,
     ...(opts.trimEnd > opts.trimStart ? { trim: { start: opts.trimStart, end: opts.trimEnd } } : {}),
-    // `creationTime: null` keeps the muxer from stamping the current date.
-    tags: settings.stripMetadata ? { creationTime: null } : undefined,
+    tags,
     showWarnings: false,
   });
 
@@ -583,6 +596,8 @@ async function encodePass(
   if (!target.buffer) throw new Error('خروجی ساخته نشد. حجم هدف یا رزولوشن را کم کنید.');
   return new Blob([target.buffer], { type: opts.container === 'mp4' ? 'video/mp4' : 'video/webm' });
 }
+
+type TagsOption = MetadataTags | ((inputTags: MetadataTags) => MetadataTags);
 
 /** Read the descriptive tags a container really holds, so the report is true. */
 export async function readVideoTags(file: File): Promise<{ key: string; bytes: number }[]> {
