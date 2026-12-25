@@ -1012,17 +1012,32 @@ input[type='range']::-moz-range-thumb {
   transition: width 0.3s ease;
 }
 
+/* Work with no known percentage: one short bar sweeps the whole track. */
 .progress.indeterminate span {
   width: 40% !important;
-  animation: slide 1.2s ease-in-out infinite;
+  inset-inline-start: 0;
+  animation: slide 1.15s ease-in-out infinite;
 }
 
 @keyframes slide {
-  0% {
-    inset-inline-start: -40%;
+  from {
+    transform: translateX(0);
   }
-  100% {
-    inset-inline-start: 100%;
+  to {
+    transform: translateX(-250%);
+  }
+}
+
+[dir='ltr'] .progress.indeterminate span {
+  animation-name: slide-ltr;
+}
+
+@keyframes slide-ltr {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(250%);
   }
 }
 

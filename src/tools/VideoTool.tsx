@@ -430,7 +430,7 @@ export default function VideoTool() {
     }));
     const zip = await makeZip(entries, 'ember-videos');
     downloadBlob(zip, 'ember-videos.zip');
-    toast.ok(`${done.length} ویدیو در یک فایل ZIP دانلود شد.`);
+    toast.ok(`${toFa(done.length)} ویدیو در یک فایل ZIP دانلود شد.`);
   }
 
   const doneJobs = jobs.filter((j) => j.status === 'done' && j.result);
@@ -514,7 +514,10 @@ export default function VideoTool() {
             label="رزولوشن"
             value={settings.resolution}
             onChange={(resolution) => patchSettings({ resolution })}
-            options={RESOLUTIONS.map((r) => ({ value: r.value, label: r.pixels ? `${r.label} (${r.pixels})` : r.label }))}
+            options={RESOLUTIONS.map((r) => ({
+              value: r.value,
+              label: r.pixels ? `${r.label} (${toFa(r.pixels)})` : r.label,
+            }))}
           />
         </Field>
 
@@ -601,7 +604,7 @@ export default function VideoTool() {
                 label="بیتریت صدا"
                 value={settings.audioBitrate}
                 onChange={(audioBitrate) => patchSettings({ audioBitrate })}
-                options={AUDIO_BITRATES.map((v) => ({ value: v, label: `${v} kbps` }))}
+                options={AUDIO_BITRATES.map((v) => ({ value: v, label: `${toFa(v)} kbps` }))}
               />
               <div className="field-hint">۹۶ برای گفتار و پادکست، ۱۲۸ برای بیشتر ویدیوها، ۱۹۲ برای موسیقی.</div>
             </div>
@@ -726,7 +729,7 @@ export default function VideoTool() {
                     {job.info && <span className="num">{formatDuration(job.info.duration)}</span>}
                     {job.info && job.info.width > 0 && (
                       <span className="num">
-                        {job.info.width}×{job.info.height}
+                        {toFa(job.info.width)}×{toFa(job.info.height)}
                       </span>
                     )}
                     {done && (
@@ -794,7 +797,7 @@ export default function VideoTool() {
                           min={0}
                           max={job.info && job.info.duration > 0 ? job.info.duration : undefined}
                           step={0.1}
-                          placeholder="0"
+                          placeholder="۰"
                           value={job.trimStart ?? ''}
                           onChange={(e) =>
                             update(job.id, {
@@ -812,7 +815,7 @@ export default function VideoTool() {
                           min={0}
                           max={job.info && job.info.duration > 0 ? job.info.duration : undefined}
                           step={0.1}
-                          placeholder={job.info ? String(Math.round(job.info.duration)) : 'پایان'}
+                          placeholder={job.info ? toFa(Math.round(job.info.duration)) : 'پایان'}
                           value={job.trimEnd ?? ''}
                           onChange={(e) =>
                             update(job.id, {

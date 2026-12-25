@@ -1,7 +1,10 @@
 /** Persian digits, so step numbers and counters match the rest of the UI. */
 export function toFa(value: number | string): string {
   const digits = '۰۱۲۳۴۵۶۷۸۹';
-  return String(value).replace(/[0-9]/g, (d) => digits[Number(d)]);
+  return String(value)
+    .replace(/[0-9]/g, (d) => digits[Number(d)])
+    // Persian writes the decimal separator as "٫", not a Latin dot.
+    .replace(/([۰-۹])\.(?=[۰-۹])/g, '$1٫');
 }
 
 export function clamp(value: number, min: number, max: number): number {

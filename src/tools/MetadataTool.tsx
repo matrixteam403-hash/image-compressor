@@ -363,7 +363,7 @@ export default function MetadataTool() {
                                 {job.result?.verified === false
                                   ? 'پس از پاک‌سازی هنوز متادیتا پیدا شد'
                                   : report && report.findings.length > 0
-                                  ? `${report.findings.length} مورد پاک شد`
+                                  ? `${toFa(report.findings.length)} مورد پاک شد`
                                   : 'بازبینی و تمیز شد'}
                               </span>
                             )}

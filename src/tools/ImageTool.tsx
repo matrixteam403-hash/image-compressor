@@ -237,7 +237,7 @@ export default function ImageTool() {
     }));
     const zip = await makeZip(entries, 'ember-images');
     downloadBlob(zip, 'ember-images.zip');
-    toast.ok(`${done.length} تصویر در یک فایل ZIP دانلود شد.`);
+    toast.ok(`${toFa(done.length)} تصویر در یک فایل ZIP دانلود شد.`);
   }
 
   const doneJobs = jobs.filter((j) => j.status === 'done' && j.result);
@@ -470,9 +470,14 @@ export default function ImageTool() {
                             )}
                           </div>
                           {job.status === 'running' && (
-                            <div className="stage">
-                              <Loader2 size={12} className="spin" /> در حال فشرده‌سازی…
-                            </div>
+                            <>
+                              <div className="progress indeterminate">
+                                <span />
+                              </div>
+                              <div className="stage">
+                                <Loader2 size={12} className="spin" /> در حال فشرده‌سازی…
+                              </div>
+                            </>
                           )}
                           {job.status === 'error' && (
                             <div className="meta-row">
