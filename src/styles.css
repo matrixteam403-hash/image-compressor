@@ -1766,10 +1766,11 @@ input[type='range']::-moz-range-thumb {
   transition: color 0.2s ease;
 }
 
-/* Chips that mark a saved, verified or auto-scaled file pop once when they appear. */
+/* Chips that mark a saved, verified, auto-scaled or noted file pop once when they appear. */
 .badge.ok,
 .badge.wait,
-.save {
+.save,
+.meta-row .warn {
   animation: pop 0.28s var(--ease-spring);
 }
 

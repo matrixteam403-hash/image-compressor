@@ -78,6 +78,7 @@ interface Job {
     mime: string;
     keptOriginal: boolean;
     keptReason?: 'gif' | 'smaller';
+    gifFrames?: number;
   };
 }
 
@@ -154,6 +155,7 @@ export default function ImageTool() {
               mime: result.mime,
               keptOriginal: result.keptOriginal,
               keptReason: result.keptReason,
+              gifFrames: result.gifFrames,
             },
           });
         } catch (error) {
@@ -462,7 +464,9 @@ export default function ImageTool() {
                                 {job.result!.keptOriginal && (
                                   <span className="warn">
                                     {job.result!.keptReason === 'gif'
-                                      ? 'GIF متحرک دست‌نخورده ماند'
+                                      ? job.result!.gifFrames && job.result!.gifFrames > 1
+                                        ? `GIF متحرک (${toFa(job.result!.gifFrames)} فریم) دست‌نخورده ماند`
+                                        : 'GIF دست‌نخورده ماند'
                                       : 'فایل اصلی کوچک‌تر بود؛ اصل حفظ شد'}
                                   </span>
                                 )}

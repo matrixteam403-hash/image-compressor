@@ -16,6 +16,8 @@ export interface CompressedImage {
   keptOriginal: boolean;
   /** Why the original came back: an animated GIF, or a smaller source file. */
   keptReason?: 'gif' | 'smaller';
+  /** Frames found in a GIF, so a still GIF is not called animated. */
+  gifFrames?: number;
 }
 
 export const DEFAULT_IMAGE_SETTINGS: ImageSettings = {
@@ -67,6 +69,42 @@ function sourceMime(file: File): string {
   return 'image/jpeg';
 }
 
+/** Walk the GIF blocks and count image descriptors (one per frame). */
+export function countGifFrames(buf: Uint8Array): number {
+  if (buf.length < 13) return 0;
+  let i = 13;
+  if (buf[10] & 0x80) i += 3 * 2 ** ((buf[10] & 0x07) + 1);
+  const skipSubBlocks = (start: number) => {
+    let p = start;
+    while (p < buf.length) {
+      const size = buf[p];
+      p += 1 + size;
+      if (size === 0) break;
+    }
+    return p;
+  };
+  let frames = 0;
+  while (i < buf.length) {
+    const b = buf[i];
+    if (b === 0x3b) break;
+    if (b === 0x21) {
+      i = skipSubBlocks(i + 2);
+      continue;
+    }
+    if (b === 0x2c) {
+      frames++;
+      const flags = buf[i + 9];
+      let p = i + 10;
+      if (flags & 0x80) p += 3 * 2 ** ((flags & 0x07) + 1);
+      p += 1; // LZW minimum code size
+      i = skipSubBlocks(p);
+      continue;
+    }
+    break;
+  }
+  return frames;
+}
+
 async function keepOriginal(file: File, reason: 'gif' | 'smaller'): Promise<CompressedImage> {
   const bitmap = await createImageBitmap(file).catch(() => null);
   const width = bitmap?.width ?? 0;
@@ -86,8 +124,12 @@ function canvasToBlob(canvas: HTMLCanvasElement, mime: string, quality: number):
 }
 
 export async function compressImage(file: File, settings: ImageSettings): Promise<CompressedImage> {
-  // A canvas keeps only the first GIF frame, so an animated GIF is left untouched.
-  if (file.type === 'image/gif' || /\.gif$/i.test(file.name)) return keepOriginal(file, 'gif');
+  // A canvas keeps only the first GIF frame, so a GIF is left untouched.
+  if (file.type === 'image/gif' || /\.gif$/i.test(file.name)) {
+    const kept = await keepOriginal(file, 'gif');
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    return { ...kept, gifFrames: countGifFrames(bytes) };
+  }
   const bitmap = await createImageBitmap(file);
   try {
     const maxW = settings.maxWidth > 0 ? settings.maxWidth : Infinity;
