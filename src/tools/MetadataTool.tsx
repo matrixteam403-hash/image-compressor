@@ -319,6 +319,10 @@ export default function MetadataTool() {
                               <>
                                 <span>→</span>
                                 <span className="size">{formatBytes(job.result.blob.size)}</span>
+                                {/* Both sizes can round to the same label; the exact saving stays visible. */}
+                                {job.result.blob.size < job.file.size && (
+                                  <span className="save">-{formatBytes(job.file.size - job.result.blob.size)}</span>
+                                )}
                                 {job.result.verified === true && (
                                   <span className="save">
                                     <CheckCircle2 size={11} style={{ display: 'inline', verticalAlign: '-2px' }} /> تأیید شد

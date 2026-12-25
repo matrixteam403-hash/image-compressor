@@ -226,6 +226,26 @@ export function probeVideo(file: File): Promise<VideoInfo> {
   });
 }
 
+/**
+ * Average source frame rate. The bitrate plan and the "max fps" setting both
+ * need it: a plan made for 30 fps on a 60 fps source overshoots the target,
+ * and a cap that is never passed to the encoder does nothing.
+ */
+export async function readFrameRate(file: File): Promise<number> {
+  let input: Input | null = null;
+  try {
+    input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+    const track = await input.getPrimaryVideoTrack();
+    if (!track) return 0;
+    const stats = await track.computePacketStats(60);
+    return stats.averagePacketRate || 0;
+  } catch {
+    return 0;
+  } finally {
+    input?.dispose();
+  }
+}
+
 /** First-frame thumbnail data URL for the file card. */
 export function videoThumbnail(file: File): Promise<string | null> {
   return new Promise((resolve) => {
@@ -404,6 +424,10 @@ export async function compressVideo(
   const targetBytes =
     settings.targetMB && effectiveDuration > 0 ? Math.round(settings.targetMB * 1024 * 1024) : undefined;
   const requestedLongSide = settings.resolution === 'original' ? null : Number(settings.resolution);
+  // The bitrate plan needs the real frame rate, and the encoder needs the cap.
+  const sourceFps = await readFrameRate(file);
+  const frameRate =
+    settings.maxFps > 0 && (!sourceFps || settings.maxFps < sourceFps - 0.5) ? settings.maxFps : undefined;
 
   let budget = targetBytes ?? 0;
   let passes = 0;
@@ -432,7 +456,7 @@ export async function compressVideo(
         audioBitrate: settings.audioBitrate * 1000,
         requestedLongSide,
         sourceBitrate: info.bitrate,
-        sourceFps: undefined,
+        sourceFps: sourceFps || undefined,
         maxFrameRate: settings.maxFps || undefined,
         minLongSide: passes > 1 ? RETRY_FLOOR : undefined,
       });
@@ -456,7 +480,7 @@ export async function compressVideo(
       trimStart,
       trimEnd,
       rotate,
-      frameRate: settings.maxFps || undefined,
+      frameRate,
 
       signal,
       onProgress: (percent) =>
@@ -507,8 +531,9 @@ async function encodePass(
     videoBitrate?: number;
     trimStart: number;
     trimEnd: number;
-    rotate: 0 | 90 | 180 | 270;
+    /** Output frame rate; undefined keeps the source rate. */
     frameRate?: number;
+    rotate: 0 | 90 | 180 | 270;
     signal: AbortSignal;
     onProgress: (percent: number) => void;
   },
@@ -556,6 +581,7 @@ async function encodePass(
       ...(opts.frameRate ? { frameRate: opts.frameRate } : {}),
       fit: 'contain',
       keyFrameInterval: 2,
+      ...(opts.frameRate ? { frameRate: opts.frameRate } : {}),
       hardwareAcceleration: opts.video === 'av1' || opts.video === 'hevc' ? 'prefer-hardware' : 'no-preference',
       ...(opts.rotate ? { rotate: opts.rotate, allowTransformationMetadata: false } : {}),
       forceTranscode: true,
