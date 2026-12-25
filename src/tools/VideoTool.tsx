@@ -188,6 +188,26 @@ export default function VideoTool() {
     setJobs((prev) => prev.map((job) => (job.id === id ? { ...job, ...patch } : job)));
   }
 
+  /**
+   * A cut or rotation change makes a finished result wrong, but the run button
+   * only counts pending files. Drop the stale result and put the file back in
+   * line, so the new cut really runs.
+   */
+  function patchGeometry(id: string, patch: Partial<Job>) {
+    const target = jobs.find((job) => job.id === id);
+    const stale = Boolean(target && target.status === 'done' && target.result);
+    if (stale && target?.result) URL.revokeObjectURL(target.result.url);
+    if (stale && compareId === id) setCompareId(null);
+    setJobs((prev) =>
+      prev.map((job) =>
+        job.id === id
+          ? { ...job, ...patch, ...(stale ? { status: 'ready' as JobStatus, percent: 0, result: undefined } : {}) }
+          : job,
+      ),
+    );
+    if (stale) toast.info('برش یا چرخش عوض شد؛ برای ساختن خروجی تازه «فشرده‌سازی» را بزن.');
+  }
+
   async function addFiles(files: File[]) {
     const accepted = files.filter(isVideoFile);
     const rejected = files.length - accepted.length;
@@ -800,7 +820,7 @@ export default function VideoTool() {
                           placeholder="۰"
                           value={job.trimStart ?? ''}
                           onChange={(e) =>
-                            update(job.id, {
+                            patchGeometry(job.id, {
                               trimStart: e.target.value === '' ? undefined : Math.max(0, Number(e.target.value)),
                             })
                           }
@@ -818,7 +838,7 @@ export default function VideoTool() {
                           placeholder={job.info ? toFa(Math.round(job.info.duration)) : 'پایان'}
                           value={job.trimEnd ?? ''}
                           onChange={(e) =>
-                            update(job.id, {
+                            patchGeometry(job.id, {
                               trimEnd: e.target.value === '' ? undefined : Math.max(0, Number(e.target.value)),
                             })
                           }
@@ -849,7 +869,7 @@ export default function VideoTool() {
                       <button
                         type="button"
                         className="chip"
-                        onClick={() => update(job.id, { rotate: ((job.rotate + 90) % 360) as Job['rotate'] })}
+                        onClick={() => patchGeometry(job.id, { rotate: ((job.rotate + 90) % 360) as Job['rotate'] })}
                       >
                         <RotateCw size={12} style={{ display: 'inline', verticalAlign: '-2px', marginInlineEnd: 4 }} />
                         چرخش {toFa(job.rotate)}°
@@ -874,16 +894,16 @@ export default function VideoTool() {
                       <X size={16} />
                     </button>
                   ) : (
-                    !done && (
-                      <button
-                        type="button"
-                        className="btn btn-icon"
-                        title="برش و چرخش"
-                        onClick={() => update(job.id, { expanded: !job.expanded })}
-                      >
-                        <Scissors size={15} />
-                      </button>
-                    )
+                    // Keep the cut controls reachable after a run, so a finished
+                    // file can be cut or turned without adding it again.
+                    <button
+                      type="button"
+                      className="btn btn-icon"
+                      title="برش و چرخش"
+                      onClick={() => update(job.id, { expanded: !job.expanded })}
+                    >
+                      <Scissors size={15} />
+                    </button>
                   )}
                   {done && (
                     <span className="badge ok">

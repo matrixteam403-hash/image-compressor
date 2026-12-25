@@ -336,9 +336,19 @@ export default function MetadataTool() {
                               </span>
                             )}
                             {job.status === 'cleaning' && (
-                              <span className="stage">
-                                <Loader2 size={11} className="spin" /> پاک‌سازی… {toFa(job.percent)}٪
-                              </span>
+                              <>
+                                {/* Most image cleaners have no real percentage, so the bar sweeps. */}
+                                <div
+                                  className={`progress${job.percent > 0 ? '' : ' indeterminate'}`}
+                                  style={{ width: '100%', marginInlineEnd: 0 }}
+                                >
+                                  <span style={{ width: `${Math.max(3, job.percent)}%` }} />
+                                </div>
+                                <span className="stage">
+                                  <Loader2 size={11} className="spin" /> پاک‌سازی…
+                                  {job.percent > 0 ? ` ${toFa(job.percent)}٪` : ''}
+                                </span>
+                              </>
                             )}
                             {job.status === 'unsupported' && (
                               <span className="fail">این نوع فایل پشتیبانی نمی‌شود.</span>
