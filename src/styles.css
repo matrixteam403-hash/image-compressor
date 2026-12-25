@@ -691,6 +691,7 @@ input[type='range']::-moz-range-thumb {
 }
 
 .slider-number {
+  animation: value-pop 0.18s var(--ease-out);
   min-width: 52px;
   text-align: center;
   font-family: var(--mono);
@@ -1889,6 +1890,13 @@ input[type='range']::-moz-range-thumb {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+@keyframes value-pop {
+  from {
+    opacity: 0.5;
+    transform: translateY(-1px);
+  }
 }
 
 .saved-pip {

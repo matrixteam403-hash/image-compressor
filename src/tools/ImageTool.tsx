@@ -272,7 +272,7 @@ export default function ImageTool() {
       <div className="panel-body">
         <Field
           label="کیفیت"
-          value={`${toFa(settings.quality)}%`}
+          value={`${toFa(settings.quality)}٪`}
           hint="عدد کمتر = فایل کوچک‌تر. برای عکس معمولی ۸۰ خوب است؛ برای متن و اسکرین‌شات ۹۰ بهتر."
         >
           <Chips
@@ -287,7 +287,7 @@ export default function ImageTool() {
               max={100}
               step={5}
               value={settings.quality}
-              suffix="%"
+              suffix="٪"
               onChange={(quality) => setSettings((s) => ({ ...s, quality }))}
             />
           </div>

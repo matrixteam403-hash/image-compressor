@@ -9,12 +9,12 @@ export function clamp(value: number, min: number, max: number): number {
 }
 
 export function formatBytes(bytes: number, digits = 1): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (!Number.isFinite(bytes) || bytes <= 0) return toFa('0 B');
   const units = ['B', 'KB', 'MB', 'GB'];
   const i = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
   const value = bytes / Math.pow(1024, i);
   const fixed = i === 0 ? 0 : value >= 100 ? 0 : digits;
-  return `${value.toFixed(fixed)} ${units[i]}`;
+  return toFa(`${value.toFixed(fixed)} ${units[i]}`);
 }
 
 export function formatDuration(seconds?: number): string {

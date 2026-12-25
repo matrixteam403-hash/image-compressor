@@ -156,7 +156,7 @@ export function Slider({
       <input
         type="range"
         aria-label={ariaLabel}
-        aria-valuetext={`${value}${suffix}`}
+        aria-valuetext={`${toFa(value)}${suffix}`}
         min={min}
         max={max}
         step={step}
@@ -167,7 +167,7 @@ export function Slider({
         onChange={(e) => onChange(Number(e.target.value))}
       />
       <span className="slider-number" key={value}>
-        {value}
+        {toFa(value)}
         {suffix}
       </span>
     </div>
