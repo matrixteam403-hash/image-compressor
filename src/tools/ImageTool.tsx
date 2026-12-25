@@ -419,7 +419,7 @@ export default function ImageTool() {
                       صرفه‌جویی: <strong className="green">{formatBytes(totalSaved)}</strong>
                     </div>
                     <div className="stat">
-                      <strong className="orange">-{savedPercent(totalBefore, totalBefore - totalSaved)}%</strong>
+                      <strong className="orange">-{toFa(savedPercent(totalBefore, totalBefore - totalSaved))}٪</strong>
                     </div>
                   </div>
                 )}
@@ -451,7 +451,7 @@ export default function ImageTool() {
                                 <span>→</span>
                                 <span className="size">{formatBytes(job.result!.blob.size)}</span>
                                 {saved > 0 ? (
-                                  <span className="save">-{saved}%</span>
+                                  <span className="save">-{toFa(saved)}٪</span>
                                 ) : (
                                   <span className="warn">فایل اصلی کوچک‌تر بود</span>
                                 )}

@@ -134,6 +134,10 @@ export default function VideoTool() {
   const [compareId, setCompareId] = useState<string | null>(null);
 
   const abortRef = useRef(new Map<string, AbortController>());
+  /** Files the user removed or cleared, so a running queue can skip them. */
+  const droppedRef = useRef<Set<string>>(new Set());
+  /** Bumped by a clear, so an old queue stays quiet at the end. */
+  const generationRef = useRef(0);
   const settingsRef = useRef(settings);
   const capsRef = useRef<Capabilities | null>(null);
   const filesRef = useRef<HTMLInputElement>(null);
@@ -309,8 +313,11 @@ export default function VideoTool() {
     }
 
     setRunning(true);
+    const generation = generationRef.current;
     const summary = { done: 0, saved: 0, before: 0 };
     for (const queued of queue) {
+      // The user cleared or removed this file; do not start it.
+      if (droppedRef.current.has(queued.id)) continue;
       // An impossible cut would otherwise be ignored and the whole video encoded.
       if (queued.trimStart !== undefined && queued.trimEnd !== undefined && queued.trimEnd <= queued.trimStart) {
         update(queued.id, { status: 'error', percent: 0, error: 'پایان برش باید بعد از شروع باشد.' });
@@ -327,6 +334,8 @@ export default function VideoTool() {
           update(queued.id, { info });
         }
         const { result, settings: used, note } = await encodeWithFallback(queued, info, controller.signal);
+        // The file left the list while it was encoding; drop the result.
+        if (droppedRef.current.has(queued.id)) continue;
         const url = URL.createObjectURL(result.blob);
         if (note) toast.info(note);
         summary.done++;
@@ -358,7 +367,7 @@ export default function VideoTool() {
       }
     }
     setRunning(false);
-    if (summary.done > 0) {
+    if (summary.done > 0 && generationRef.current === generation) {
       const percent = savedPercent(summary.before, summary.before - summary.saved);
       toast.ok(
         `${toFa(summary.done)} ویدیو آماده شد؛ ${formatBytes(summary.saved)} کمتر (${toFa(percent)}٪ صرفه‌جویی).`,
@@ -371,6 +380,7 @@ export default function VideoTool() {
   }
 
   function removeJob(id: string) {
+    droppedRef.current.add(id);
     abortRef.current.get(id)?.abort();
     setJobs((prev) => {
       const job = prev.find((j) => j.id === id);
@@ -383,12 +393,16 @@ export default function VideoTool() {
   }
 
   function clearAll() {
+    const busy = running || abortRef.current.size > 0;
+    generationRef.current++;
     for (const c of abortRef.current.values()) c.abort();
     for (const job of jobs) {
+      droppedRef.current.add(job.id);
       URL.revokeObjectURL(job.url);
       if (job.result) URL.revokeObjectURL(job.result.url);
     }
     setJobs([]);
+    if (busy) toast.info('فشرده‌سازی متوقف شد.');
   }
 
   function downloadJob(job: Job) {
@@ -659,7 +673,7 @@ export default function VideoTool() {
               صرفه‌جویی: <strong className="green">{formatBytes(totalSaved)}</strong>
             </div>
             <div className="stat">
-              <strong className="orange">-{savedPercent(totalBefore, totalBefore - totalSaved)}%</strong>
+              <strong className="orange">-{toFa(savedPercent(totalBefore, totalBefore - totalSaved))}٪</strong>
             </div>
           </div>
         )}
@@ -702,7 +716,7 @@ export default function VideoTool() {
                         <span>→</span>
                         <span className="size">{formatBytes(job.result!.blob.size)}</span>
                         {saved > 0 ? (
-                          <span className="save">-{saved}%</span>
+                          <span className="save">-{toFa(saved)}٪</span>
                         ) : (
                           <span className="warn">حجم کم نشد</span>
                         )}
@@ -723,7 +737,7 @@ export default function VideoTool() {
                         <span style={{ width: `${Math.max(3, job.percent)}%` }} />
                       </div>
                       <div className="stage">
-                        <Loader2 size={12} className="spin" /> در حال فشرده‌سازی… {job.percent}%
+                        <Loader2 size={12} className="spin" /> در حال فشرده‌سازی… {toFa(job.percent)}٪
                       </div>
                     </>
                   )}
@@ -799,7 +813,7 @@ export default function VideoTool() {
                         onClick={() => update(job.id, { rotate: ((job.rotate + 90) % 360) as Job['rotate'] })}
                       >
                         <RotateCw size={12} style={{ display: 'inline', verticalAlign: '-2px', marginInlineEnd: 4 }} />
-                        چرخش {job.rotate}°
+                        چرخش {toFa(job.rotate)}°
                       </button>
                     </div>
                   )}
