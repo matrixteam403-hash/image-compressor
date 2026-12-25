@@ -101,18 +101,22 @@ export function analyzeJpeg(buf: Uint8Array): MetaFinding[] {
   };
 
   let i = 2;
-  while (i + 4 <= buf.length) {
+  while (i < buf.length) {
     if (buf[i] !== 0xff) break;
-    const marker = buf[i + 1];
+    while (i < buf.length && buf[i] === 0xff) i += 1;
+    if (i >= buf.length) break;
+    const marker = buf[i];
     if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
-      i += 2;
+      i += 1;
       continue;
     }
     if (marker === 0xd9 || marker === 0xda) break;
-    const len = (buf[i + 2] << 8) | buf[i + 3];
+    const lengthOffset = i + 1;
+    if (lengthOffset + 1 >= buf.length) break;
+    const len = (buf[lengthOffset] << 8) | buf[lengthOffset + 1];
     if (len < 2) break;
-    const end = i + 2 + len;
-    const chunk = decoder.decode(buf.subarray(i + 4, Math.min(end, i + 4 + 32)));
+    const end = lengthOffset + len;
+    const chunk = decoder.decode(buf.subarray(lengthOffset + 2, Math.min(end, lengthOffset + 34)));
 
     if (marker === 0xe1 && chunk.startsWith('Exif')) push('EXIF (دوربین، تاریخ، GPS)', len + 2);
     else if (marker === 0xe1 && chunk.includes('http://ns.adobe.com/xap')) push('XMP', len + 2);
@@ -261,31 +265,49 @@ export function stripJpeg(buf: Uint8Array): Uint8Array {
   const out: Uint8Array[] = [buf.subarray(0, 2)];
   let i = 2;
 
-  while (i + 4 <= buf.length) {
+  while (i < buf.length) {
+    const markerStart = i;
     if (buf[i] !== 0xff) {
       out.push(buf.subarray(i));
       break;
     }
-    const marker = buf[i + 1];
+    while (i < buf.length && buf[i] === 0xff) i += 1;
+    if (i >= buf.length) {
+      out.push(buf.subarray(markerStart));
+      break;
+    }
+    const marker = buf[i];
     if (marker === 0xd9) {
-      out.push(buf.subarray(i, i + 2));
+      out.push(buf.subarray(markerStart, i + 1));
       break;
     }
     if (marker === 0xda) {
       // Image data starts here; everything after it belongs to the scan.
-      out.push(buf.subarray(i));
+      out.push(buf.subarray(markerStart));
       break;
     }
-    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7) || marker === 0xff) {
-      out.push(buf.subarray(i, i + 2));
-      i += 2;
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+      out.push(buf.subarray(markerStart, i + 1));
+      i += 1;
       continue;
     }
-    const len = (buf[i + 2] << 8) | buf[i + 3];
-    if (len < 2) break;
-    const end = i + 2 + len;
+    const lengthOffset = i + 1;
+    if (lengthOffset + 1 >= buf.length) {
+      out.push(buf.subarray(markerStart));
+      break;
+    }
+    const len = (buf[lengthOffset] << 8) | buf[lengthOffset + 1];
+    if (len < 2) {
+      out.push(buf.subarray(markerStart));
+      break;
+    }
+    const end = lengthOffset + len;
+    if (end > buf.length) {
+      out.push(buf.subarray(markerStart));
+      break;
+    }
     const isMeta = (marker >= 0xe0 && marker <= 0xef) || marker === 0xfe;
-    if (!isMeta) out.push(buf.subarray(i, end));
+    if (!isMeta) out.push(buf.subarray(markerStart, end));
     i = end;
   }
   return concat(out);
@@ -318,7 +340,9 @@ export function stripPng(buf: Uint8Array): Uint8Array {
     const type = decoder.decode(buf.subarray(typeStart, typeStart + 4));
     const total = len + 12;
     if (i + total > buf.length) break;
-    if (PNG_KEEP.has(type)) {
+    // Keep unknown critical chunks too; they may carry required image data.
+    const isCritical = (buf[typeStart] & 0x20) === 0;
+    if (PNG_KEEP.has(type) || isCritical) {
       out.push(buf.subarray(i, i + total));
     }
     i += total;

@@ -57,12 +57,22 @@ export function outputExtension(mime: string): string {
   return 'jpg';
 }
 
+function sourceMime(file: File): string {
+  if (file.type) return file.type.toLowerCase() === 'image/jpg' ? 'image/jpeg' : file.type;
+  const extension = file.name.split('.').pop()?.toLowerCase();
+  if (extension === 'png') return 'image/png';
+  if (extension === 'webp') return 'image/webp';
+  if (extension === 'gif') return 'image/gif';
+  if (extension === 'avif') return 'image/avif';
+  return 'image/jpeg';
+}
+
 async function keepOriginal(file: File, reason: 'gif' | 'smaller'): Promise<CompressedImage> {
   const bitmap = await createImageBitmap(file).catch(() => null);
   const width = bitmap?.width ?? 0;
   const height = bitmap?.height ?? 0;
   bitmap?.close();
-  return { blob: file, width, height, mime: file.type || 'image/gif', keptOriginal: true, keptReason: reason };
+  return { blob: file, width, height, mime: sourceMime(file), keptOriginal: true, keptReason: reason };
 }
 
 function canvasToBlob(canvas: HTMLCanvasElement, mime: string, quality: number): Promise<Blob> {
@@ -114,12 +124,12 @@ export async function compressImage(file: File, settings: ImageSettings): Promis
     const chosen = best!;
     // Never trade a resize for a larger file.
     const resized = scale < 1;
-    if (!resized && chosen.blob.size >= file.size) {
+    if (settings.format === 'auto' && !resized && chosen.blob.size >= file.size) {
       return {
         blob: file,
         width: bitmap.width,
         height: bitmap.height,
-        mime: file.type || 'image/jpeg',
+        mime: sourceMime(file),
         keptOriginal: true,
         keptReason: 'smaller',
       };

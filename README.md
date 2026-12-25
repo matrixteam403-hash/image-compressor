@@ -6,7 +6,7 @@
 
 رابط فارسی و راست‌به‌چپ · تم نارنجی و مشکی · بدون تبلیغ · بدون حساب کاربری · رایگان
 
-### 🌐 [**نسخهٔ آنلاین: matrixteam403-hash.github.io/image-compressor**](https://matrixteam403-hash.github.io/image-compressor/)
+### 🌐 [**نسخهٔ آنلاین: matrixteam.cv/image-compressor**](https://matrixteam.cv/image-compressor/)
 
 </div>
 
@@ -146,7 +146,8 @@ npm run preview
 
 - فایل گردش‌کار: [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)
 - منبع Pages در تنظیمات ریپو: **Settings → Pages → Source: GitHub Actions**
-- آدرس سایت: <https://matrixteam403-hash.github.io/image-compressor/>
+- دامنهٔ اصلی سایت: <https://matrixteam.cv/image-compressor/>
+- آدرس قدیمی GitHub Pages به دامنهٔ اصلی هدایت می‌شود.
 
 اجرای دستی هم ممکن است: تب **Actions** → **Deploy to GitHub Pages** → **Run workflow**.
 
@@ -156,6 +157,7 @@ npm run preview
 | --- | --- |
 | `npm run dev` | سرور توسعه با HMR روی `0.0.0.0:3000` |
 | `npm run build` | `tsc --noEmit` سپس `vite build` در پوشهٔ `dist` |
+| `npm test` | اجرای تست‌های بازگشتی با Vitest |
 | `npm run preview` | سرو کردن خروجی `dist` روی `0.0.0.0:3000` |
 
 ---
