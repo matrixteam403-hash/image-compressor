@@ -296,10 +296,10 @@ function even(n: number): number {
   return Math.max(2, Math.round(n / 2) * 2);
 }
 
-export function fitDimensions(width: number, height: number, shortSide: number) {
-  const srcShort = Math.min(width, height);
-  if (!shortSide || shortSide >= srcShort) return { width: even(width), height: even(height) };
-  const scale = shortSide / srcShort;
+export function fitDimensions(width: number, height: number, maxSide: number) {
+  const srcLong = Math.max(width, height);
+  if (!maxSide || maxSide >= srcLong) return { width: even(width), height: even(height) };
+  const scale = maxSide / srcLong;
   return { width: even(width * scale), height: even(height * scale) };
 }
 
@@ -315,11 +315,11 @@ function planForTarget(opts: {
   codec: VideoCodec;
   audio: AudioMode;
   audioBitrate: number;
-  requestedShortSide: number | null;
+  requestedLongSide: number | null;
   sourceBitrate?: number;
   sourceFps?: number;
   maxFrameRate?: number;
-  minShortSide?: number;
+  minLongSide?: number;
 }) {
   const { width, height, codec } = opts;
   const duration = Math.max(opts.duration, 0.1);
@@ -341,16 +341,16 @@ function planForTarget(opts: {
     opts.maxFrameRate && opts.maxFrameRate > 0 ? opts.maxFrameRate : 30,
   );
   const threshold = MIN_BITS_PER_PIXEL[codec] ?? 0.07;
-  const srcShort = Math.min(width, height);
+  const srcLong = Math.max(width, height);
 
   let dims: { width: number; height: number };
-  if (opts.requestedShortSide) {
-    dims = fitDimensions(width, height, opts.requestedShortSide);
+  if (opts.requestedLongSide) {
+    dims = fitDimensions(width, height, opts.requestedLongSide);
   } else {
-    const rungs = [srcShort, ...LADDER.filter((r) => r < srcShort)];
-    const floor = Math.min(opts.minShortSide ?? AUTO_FLOOR, srcShort);
+    const rungs = [srcLong, ...LADDER.filter((r) => r < srcLong)];
+    const floor = Math.min(opts.minLongSide ?? AUTO_FLOOR, srcLong);
     const eligible = rungs.filter((r) => r >= floor);
-    let chosen = eligible[eligible.length - 1] ?? srcShort;
+    let chosen = eligible[eligible.length - 1] ?? srcLong;
     for (const rung of eligible) {
       const d = fitDimensions(width, height, rung);
       if (bitsPerPixel(videoBitrate, d.width, d.height, fps) >= threshold) {
@@ -372,9 +372,9 @@ function planForTarget(opts: {
 
 /** Apply the resolution setting, or use the target plan when a size target is set. */
 function targetDims(source: { width: number; height: number }, settings: VideoSettings) {
-  const shortSide = settings.resolution === 'original' ? null : Number(settings.resolution);
-  if (!shortSide) return { width: even(source.width), height: even(source.height) };
-  return fitDimensions(source.width, source.height, shortSide);
+  const maxSide = settings.resolution === 'original' ? null : Number(settings.resolution);
+  if (!maxSide) return { width: even(source.width), height: even(source.height) };
+  return fitDimensions(source.width, source.height, maxSide);
 }
 
 export async function compressVideo(
@@ -403,7 +403,7 @@ export async function compressVideo(
   const effectiveDuration = trimEnd > trimStart ? trimEnd - trimStart : info.duration;
   const targetBytes =
     settings.targetMB && effectiveDuration > 0 ? Math.round(settings.targetMB * 1024 * 1024) : undefined;
-  const requestedShortSide = settings.resolution === 'original' ? null : Number(settings.resolution);
+  const requestedLongSide = settings.resolution === 'original' ? null : Number(settings.resolution);
 
   let budget = targetBytes ?? 0;
   let passes = 0;
@@ -430,11 +430,11 @@ export async function compressVideo(
         codec: video,
         audio: settings.audio,
         audioBitrate: settings.audioBitrate * 1000,
-        requestedShortSide,
+        requestedLongSide,
         sourceBitrate: info.bitrate,
         sourceFps: undefined,
         maxFrameRate: settings.maxFps || undefined,
-        minShortSide: passes > 1 ? RETRY_FLOOR : undefined,
+        minLongSide: passes > 1 ? RETRY_FLOOR : undefined,
       });
       width = plan.width;
       height = plan.height;
@@ -456,6 +456,7 @@ export async function compressVideo(
       trimStart,
       trimEnd,
       rotate,
+      frameRate: settings.maxFps || undefined,
 
       signal,
       onProgress: (percent) =>
@@ -507,6 +508,7 @@ async function encodePass(
     trimStart: number;
     trimEnd: number;
     rotate: 0 | 90 | 180 | 270;
+    frameRate?: number;
     signal: AbortSignal;
     onProgress: (percent: number) => void;
   },
@@ -551,6 +553,7 @@ async function encodePass(
       ...rateControl,
       width: opts.width,
       height: opts.height,
+      ...(opts.frameRate ? { frameRate: opts.frameRate } : {}),
       fit: 'contain',
       keyFrameInterval: 2,
       hardwareAcceleration: opts.video === 'av1' || opts.video === 'hevc' ? 'prefer-hardware' : 'no-preference',
@@ -629,7 +632,9 @@ export async function stripVideoMetadata(file: File, onProgress: (percent: numbe
     target,
   });
 
-  const conversion = await Conversion.init({ input, output, tags: { creationTime: null }, showWarnings: false });
+  // The conversion otherwise copies every source tag by default. An explicit
+  // empty tag set removes descriptive/raw tags and prevents a new creation date.
+  const conversion = await Conversion.init({ input, output, tags: { creationTime: null, raw: {} }, showWarnings: false });
   if (!conversion.isValid) {
     throw new Error('این فایل را نمی‌توان بدون کدگذاری دوباره تمیز کرد. از ابزار فشرده‌سازی ویدیو استفاده کنید.');
   }

@@ -136,9 +136,9 @@ export default function MetadataTool() {
     setRunning(false);
     if (cleaned > 0 && generationRef.current === generation) {
       toast.ok(
-        verifiedCount > 0
-          ? `${toFa(cleaned)} فایل تمیز شد؛ ${toFa(verifiedCount)} فایل دوباره بررسی شد و متادیتایی پیدا نشد.`
-          : `${toFa(cleaned)} فایل تمیز شد.`,
+        verifiedCount === cleaned
+          ? `${toFa(cleaned)} فایل تمیز و دوباره بررسی شد؛ متادیتایی پیدا نشد.`
+          : `${toFa(cleaned)} فایل پردازش شد؛ ${toFa(verifiedCount)} فایل تأیید شد و ${toFa(cleaned - verifiedCount)} فایل نیاز به بازبینی دارد.`,
       );
     }
   }
@@ -360,7 +360,9 @@ export default function MetadataTool() {
                             )}
                             {job.status === 'done' && (
                               <span className="meta-tag clean">
-                                {report && report.findings.length > 0
+                                {job.result?.verified === false
+                                  ? 'پس از پاک‌سازی هنوز متادیتا پیدا شد'
+                                  : report && report.findings.length > 0
                                   ? `${report.findings.length} مورد پاک شد`
                                   : 'بازبینی و تمیز شد'}
                               </span>
@@ -371,9 +373,15 @@ export default function MetadataTool() {
                         <div className="job-actions">
                           {job.status === 'done' && job.result && (
                             <>
-                              <span className="badge ok">
-                                <CheckCircle2 size={12} /> تمیز
-                              </span>
+                              {job.result.verified === true ? (
+                                <span className="badge ok">
+                                  <CheckCircle2 size={12} /> تأیید شد
+                                </span>
+                              ) : (
+                                <span className="badge err">
+                                  <AlertTriangle size={12} /> بازبینی لازم است
+                                </span>
+                              )}
                               <button type="button" className="btn btn-sm btn-primary" onClick={() => downloadJob(job)}>
                                 <Download size={14} /> دانلود
                               </button>

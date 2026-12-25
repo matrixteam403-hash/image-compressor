@@ -573,8 +573,13 @@ export default function VideoTool() {
         >
           <Chips
             options={[
-              ...(caps?.audio.aac ? [{ value: 'aac' as const, label: 'AAC' }] : []),
-              ...(caps?.audio.opus ? [{ value: 'opus' as const, label: 'Opus' }] : []),
+              ...(settings.format === 'webm'
+                ? caps?.audio.opus
+                  ? [{ value: 'opus' as const, label: 'Opus' }]
+                  : []
+                : caps?.audio.aac
+                  ? [{ value: 'aac' as const, label: 'AAC' }]
+                  : []),
               { value: 'none' as const, label: 'بدون صدا' },
             ]}
             value={settings.audio}
