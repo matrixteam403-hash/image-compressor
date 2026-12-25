@@ -756,6 +756,13 @@ export default function VideoTool() {
                       <>
                         <span>→</span>
                         <span className="size">{formatBytes(job.result!.blob.size)}</span>
+                        {/* The engine plans the frame size; the card must show what came out. */}
+                        {job.result!.width > 0 &&
+                          (job.result!.width !== job.info?.width || job.result!.height !== job.info?.height) && (
+                            <span className="num" title="ابعاد خروجی">
+                              {toFa(job.result!.width)}×{toFa(job.result!.height)}
+                            </span>
+                          )}
                         {saved > 0 ? (
                           <span className="save">-{toFa(saved)}٪</span>
                         ) : (
@@ -766,6 +773,11 @@ export default function VideoTool() {
                           <span className="warn">به حجم هدف نرسید</span>
                         ) : job.result!.targetMB ? (
                           <span className="save">زیر {toFa(job.result!.targetMB)}MB</span>
+                        ) : null}
+                        {job.result!.scaledDown && job.result!.targetMB ? (
+                          <span className="badge wait" title="برای رسیدن به حجم هدف، ابعاد خودکار کم شد">
+                            ابعاد خودکار کم شد
+                          </span>
                         ) : null}
                         {job.result!.note && <span className="warn">{job.result!.note}</span>}
                       </>
