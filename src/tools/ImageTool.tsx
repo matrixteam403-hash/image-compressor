@@ -77,6 +77,7 @@ interface Job {
     height: number;
     mime: string;
     keptOriginal: boolean;
+    keptReason?: 'gif' | 'smaller';
   };
 }
 
@@ -152,6 +153,7 @@ export default function ImageTool() {
               height: result.height,
               mime: result.mime,
               keptOriginal: result.keptOriginal,
+              keptReason: result.keptReason,
             },
           });
         } catch (error) {
@@ -450,18 +452,20 @@ export default function ImageTool() {
                               <>
                                 <span>→</span>
                                 <span className="size">{formatBytes(job.result!.blob.size)}</span>
-                                {saved > 0 ? (
-                                  <span className="save">-{toFa(saved)}٪</span>
-                                ) : (
-                                  <span className="warn">فایل اصلی کوچک‌تر بود</span>
-                                )}
+                                {saved > 0 && <span className="save">-{toFa(saved)}٪</span>}
                                 {job.result!.width > 0 && job.result!.height > 0 && (
                                   <span className="num">
                                     {toFa(job.result!.width)}×{toFa(job.result!.height)}
                                   </span>
                                 )}
                                 <span className="badge">{job.result!.mime.replace('image/', '').toUpperCase()}</span>
-                                {job.result!.keptOriginal && <span className="warn">اصل حفظ شد</span>}
+                                {job.result!.keptOriginal && (
+                                  <span className="warn">
+                                    {job.result!.keptReason === 'gif'
+                                      ? 'GIF متحرک دست‌نخورده ماند'
+                                      : 'فایل اصلی کوچک‌تر بود؛ اصل حفظ شد'}
+                                  </span>
+                                )}
                               </>
                             )}
                           </div>

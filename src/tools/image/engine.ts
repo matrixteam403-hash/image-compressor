@@ -12,8 +12,10 @@ export interface CompressedImage {
   width: number;
   height: number;
   mime: string;
-  /** The untouched original was smaller, so it is returned instead. */
+  /** The untouched original is returned instead of an encoded file. */
   keptOriginal: boolean;
+  /** Why the original came back: an animated GIF, or a smaller source file. */
+  keptReason?: 'gif' | 'smaller';
 }
 
 export const DEFAULT_IMAGE_SETTINGS: ImageSettings = {
@@ -55,12 +57,12 @@ export function outputExtension(mime: string): string {
   return 'jpg';
 }
 
-async function keepOriginal(file: File): Promise<CompressedImage> {
+async function keepOriginal(file: File, reason: 'gif' | 'smaller'): Promise<CompressedImage> {
   const bitmap = await createImageBitmap(file).catch(() => null);
   const width = bitmap?.width ?? 0;
   const height = bitmap?.height ?? 0;
   bitmap?.close();
-  return { blob: file, width, height, mime: file.type || 'image/gif', keptOriginal: true };
+  return { blob: file, width, height, mime: file.type || 'image/gif', keptOriginal: true, keptReason: reason };
 }
 
 function canvasToBlob(canvas: HTMLCanvasElement, mime: string, quality: number): Promise<Blob> {
@@ -75,7 +77,7 @@ function canvasToBlob(canvas: HTMLCanvasElement, mime: string, quality: number):
 
 export async function compressImage(file: File, settings: ImageSettings): Promise<CompressedImage> {
   // A canvas keeps only the first GIF frame, so an animated GIF is left untouched.
-  if (file.type === 'image/gif' || /\.gif$/i.test(file.name)) return keepOriginal(file);
+  if (file.type === 'image/gif' || /\.gif$/i.test(file.name)) return keepOriginal(file, 'gif');
   const bitmap = await createImageBitmap(file);
   try {
     const maxW = settings.maxWidth > 0 ? settings.maxWidth : Infinity;
@@ -113,7 +115,14 @@ export async function compressImage(file: File, settings: ImageSettings): Promis
     // Never trade a resize for a larger file.
     const resized = scale < 1;
     if (!resized && chosen.blob.size >= file.size) {
-      return { blob: file, width: bitmap.width, height: bitmap.height, mime: file.type || 'image/jpeg', keptOriginal: true };
+      return {
+        blob: file,
+        width: bitmap.width,
+        height: bitmap.height,
+        mime: file.type || 'image/jpeg',
+        keptOriginal: true,
+        keptReason: 'smaller',
+      };
     }
     return { blob: chosen.blob, width, height, mime: chosen.mime, keptOriginal: false };
   } finally {
