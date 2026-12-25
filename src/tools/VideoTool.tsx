@@ -333,6 +333,15 @@ export default function VideoTool() {
           info = await probeVideo(queued.file);
           update(queued.id, { info });
         }
+        // A cut that starts after the end would silently encode the whole video.
+        if (queued.trimStart !== undefined && info.duration > 0 && queued.trimStart >= info.duration) {
+          update(queued.id, {
+            status: 'error',
+            percent: 0,
+            error: `شروع برش از طول ویدیو (${formatDuration(info.duration)}) بیشتر است.`,
+          });
+          continue;
+        }
         const { result, settings: used, note } = await encodeWithFallback(queued, info, controller.signal);
         // The file left the list while it was encoding; drop the result.
         if (droppedRef.current.has(queued.id)) continue;
@@ -774,6 +783,7 @@ export default function VideoTool() {
                           style={{ width: 64, marginInlineStart: 5, padding: '4px 7px' }}
                           type="number"
                           min={0}
+                          max={job.info && job.info.duration > 0 ? job.info.duration : undefined}
                           step={0.1}
                           placeholder="0"
                           value={job.trimStart ?? ''}
@@ -791,6 +801,7 @@ export default function VideoTool() {
                           style={{ width: 64, marginInlineStart: 5, padding: '4px 7px' }}
                           type="number"
                           min={0}
+                          max={job.info && job.info.duration > 0 ? job.info.duration : undefined}
                           step={0.1}
                           placeholder={job.info ? String(Math.round(job.info.duration)) : 'پایان'}
                           value={job.trimEnd ?? ''}
@@ -801,12 +812,28 @@ export default function VideoTool() {
                           }
                         />
                       </label>
-                      <span style={{ fontSize: 11, color: 'var(--dim)' }}>ثانیه</span>
+                      <span style={{ fontSize: 11, color: 'var(--dim)' }}>
+                        ثانیه{job.info && job.info.duration > 0 ? ` · طول ویدیو ${formatDuration(job.info.duration)}` : ''}
+                      </span>
                       {job.trimEnd !== undefined && job.trimStart !== undefined && job.trimEnd <= job.trimStart && (
                         <span className="field-error" style={{ flexBasis: '100%', margin: 0 }}>
                           <AlertTriangle size={12} /> پایان باید بعد از شروع باشد.
                         </span>
                       )}
+                      {job.info && job.info.duration > 0 && job.trimStart !== undefined && job.trimStart >= job.info.duration && (
+                        <span className="field-error" style={{ flexBasis: '100%', margin: 0 }}>
+                          <AlertTriangle size={12} /> شروع برش از طول ویدیو ({formatDuration(job.info.duration)}) بیشتر است.
+                        </span>
+                      )}
+                      {job.info &&
+                        job.info.duration > 0 &&
+                        job.trimEnd !== undefined &&
+                        job.trimEnd > job.info.duration &&
+                        (job.trimStart === undefined || job.trimStart < job.info.duration) && (
+                          <span style={{ flexBasis: '100%', fontSize: 11, color: 'var(--dim)' }}>
+                            پایان برش به انتهای ویدیو ({formatDuration(job.info.duration)}) محدود می‌شود.
+                          </span>
+                        )}
                       <button
                         type="button"
                         className="chip"

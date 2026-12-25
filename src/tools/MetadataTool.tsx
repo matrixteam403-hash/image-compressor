@@ -337,7 +337,7 @@ export default function MetadataTool() {
                             )}
                             {job.status === 'cleaning' && (
                               <span className="stage">
-                                <Loader2 size={11} className="spin" /> پاک‌سازی… {job.percent}%
+                                <Loader2 size={11} className="spin" /> پاک‌سازی… {toFa(job.percent)}٪
                               </span>
                             )}
                             {job.status === 'unsupported' && (
