@@ -606,6 +606,9 @@ async function encodePass(
     }
     throw new Error('این ویدیو با تنظیمات انتخاب‌شده تبدیل نمی‌شود.');
   }
+  if (!conversionHasVideoTrack(conversion)) {
+    throw new Error(VIDEO_TRACK_DROPPED_ERROR);
+  }
 
   conversion.onProgress = (progress: number) => opts.onProgress(Math.round(progress * 100));
 
@@ -626,10 +629,37 @@ async function encodePass(
   }
 
   if (!target.buffer) throw new Error('خروجی ساخته نشد. حجم هدف یا رزولوشن را کم کنید.');
-  return new Blob([target.buffer], { type: opts.container === 'mp4' ? 'video/mp4' : 'video/webm' });
+  const blob = new Blob([target.buffer], { type: opts.container === 'mp4' ? 'video/mp4' : 'video/webm' });
+  await assertOutputHasVideo(blob);
+  return blob;
 }
 
 type TagsOption = MetadataTags | ((inputTags: MetadataTags) => MetadataTags);
+
+/**
+ * mediabunny keeps a conversion "valid" when it discards the video track
+ * (e.g. the browser cannot decode the source codec) as long as the audio
+ * track remains — silently producing an audio-only file that players treat
+ * as a song. A video job must never succeed without a video track.
+ */
+export function conversionHasVideoTrack(conversion: Pick<Conversion, 'utilizedTracks'>): boolean {
+  return conversion.utilizedTracks.some((track) => track.isVideoTrack());
+}
+
+const VIDEO_TRACK_DROPPED_ERROR =
+  'مرورگر شما نمی‌تواند کدک ویدیوی این فایل را بخواند و خروجی فقط صدا می‌شد؛ برای جلوگیری از فایل خراب متوقف شد. فایل را به MP4 (H.264) تبدیل کنید و دوباره امتحان کنید.';
+
+/** Re-open the finished blob and confirm a real video track survived muxing. */
+async function assertOutputHasVideo(blob: Blob): Promise<void> {
+  let input: Input | null = null;
+  try {
+    input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+    const track = await input.getPrimaryVideoTrack();
+    if (!track) throw new Error(VIDEO_TRACK_DROPPED_ERROR);
+  } finally {
+    input?.dispose();
+  }
+}
 
 /** Read the descriptive tags a container really holds, so the report is true. */
 export async function readVideoTags(file: File): Promise<{ key: string; bytes: number }[]> {
@@ -664,13 +694,15 @@ export async function stripVideoMetadata(file: File, onProgress: (percent: numbe
   // The conversion otherwise copies every source tag by default. An explicit
   // empty tag set removes descriptive/raw tags and prevents a new creation date.
   const conversion = await Conversion.init({ input, output, tags: { creationTime: null, raw: {} }, showWarnings: false });
-  if (!conversion.isValid) {
+  if (!conversion.isValid || !conversionHasVideoTrack(conversion)) {
     throw new Error('این فایل را نمی‌توان بدون کدگذاری دوباره تمیز کرد. از ابزار فشرده‌سازی ویدیو استفاده کنید.');
   }
   conversion.onProgress = (progress: number) => onProgress(Math.round(progress * 100));
   await conversion.execute();
   if (!target.buffer) throw new Error('خروجی ساخته نشد.');
-  return new Blob([target.buffer], { type: container === 'mp4' ? 'video/mp4' : 'video/webm' });
+  const blob = new Blob([target.buffer], { type: container === 'mp4' ? 'video/mp4' : 'video/webm' });
+  await assertOutputHasVideo(blob);
+  return blob;
 }
 
 export function audioCodecFor(format: OutputFormat): AudioMode {
