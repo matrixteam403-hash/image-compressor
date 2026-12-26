@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { compressImage } from '../src/tools/image/engine';
 import { analyzeJpeg, stripJpeg, stripPng } from '../src/tools/metadata/engine';
 import { conversionHasVideoTrack, fitDimensions, readVideoTags, stripVideoMetadata } from '../src/tools/video/engine';
+import { buildFfmpegArgs, fallbackInputName } from '../src/tools/video/ffmpegArgs';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -124,5 +125,53 @@ describe('video resolution bounds', () => {
     const cleaned = await stripVideoMetadata(source, () => {});
     const cleanedTags = await readVideoTags(new File([cleaned], 'flower-clean.mp4', { type: 'video/mp4' }));
     expect(cleanedTags).toEqual([]);
+  });
+});
+
+describe('ffmpeg.wasm fallback arguments', () => {
+  const base = {
+    inputName: 'input.mkv',
+    outputName: 'output.mp4',
+    width: 1280,
+    height: 720,
+    quality: 'web' as const,
+    audio: 'aac' as const,
+    audioBitrateKbps: 128,
+    trimStart: 0,
+    rotate: 0 as const,
+    stripMetadata: true,
+  };
+
+  it('transcodes undecodable sources to MP4 H.264 + AAC with CRF quality', () => {
+    const args = buildFfmpegArgs(base);
+    expect(args).toContain('libx264');
+    expect(args).toContain('aac');
+    expect(args[args.indexOf('-crf') + 1]).toBe('28');
+    expect(args).toContain('0:a:0?');
+    expect(args).toContain('scale=1280:720:flags=lanczos,format=yuv420p');
+    expect(args[args.length - 1]).toBe('output.mp4');
+  });
+
+  it('honors size target, trim, rotate, fps cap and silent audio', () => {
+    const args = buildFfmpegArgs({
+      ...base,
+      videoBitrate: 800_000,
+      audio: 'none',
+      trimStart: 5,
+      trimDuration: 10,
+      rotate: 90,
+      frameRate: 24,
+    });
+    expect(args.slice(0, 4)).toEqual(['-hide_banner', '-y', '-ss', '5']);
+    expect(args).toContain('-t');
+    expect(args[args.indexOf('-b:v') + 1]).toBe('800000');
+    expect(args).not.toContain('-crf');
+    expect(args).toContain('-an');
+    expect(args.join(' ')).toContain('transpose=1,scale=1280:720:flags=lanczos,fps=24');
+  });
+
+  it('keeps a safe extension for container probing', () => {
+    expect(fallbackInputName('My Video.MKV')).toBe('input.mkv');
+    expect(fallbackInputName('no-extension')).toBe('input.mp4');
   });
 });

@@ -61,6 +61,10 @@ export interface EncodeResult {
   /** Output is at or under the requested target size. */
   fits?: boolean;
   scaledDown?: boolean;
+  /** Actual output format; the FFmpeg fallback always writes MP4. */
+  format?: OutputFormat;
+  /** True when the browser could not decode the source and FFmpeg did it. */
+  usedFallback?: boolean;
 }
 
 export interface Progress {
@@ -122,6 +126,17 @@ export class CancelledError extends Error {
   constructor() {
     super('cancelled');
     this.name = 'CancelledError';
+  }
+}
+
+/**
+ * The browser cannot decode this file's video codec (HEVC, AV1, ...).
+ * Not a dead end: compressVideo catches it and retries through ffmpeg.wasm.
+ */
+export class UndecodableVideoError extends Error {
+  constructor() {
+    super('undecodable_source_codec');
+    this.name = 'UndecodableVideoError';
   }
 }
 
@@ -216,16 +231,43 @@ export function probeVideo(file: File): Promise<VideoInfo> {
         bitrate: video.duration > 0 ? (file.size * 8) / video.duration : 0,
       };
       cleanup();
+      // A codec the browser cannot decode (HEVC, ...) can still report
+      // metadata with a 0x0 picture; fall back to container metadata.
+      if (!info.width || !info.height) {
+        probeVideoMetadata(file).then(resolve, () => resolve(info));
+        return;
+      }
       resolve(info);
     };
 
     video.onerror = () => {
       cleanup();
-      reject(new Error('این فایل خوانده نشد.'));
+      probeVideoMetadata(file).then(resolve, () => reject(new Error('این فایل خوانده نشد.')));
     };
 
     video.src = url;
   });
+}
+
+/** Container-level probe for codecs the browser itself cannot play. */
+async function probeVideoMetadata(file: File): Promise<VideoInfo> {
+  let input: Input | null = null;
+  try {
+    input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+    const track = await input.getPrimaryVideoTrack();
+    if (!track) throw new Error('no video track');
+    const duration =
+      (await input.getDurationFromMetadata().catch(() => null)) ??
+      (await track.computeDuration().catch(() => 0));
+    return {
+      width: await track.getDisplayWidth(),
+      height: await track.getDisplayHeight(),
+      duration: duration || 0,
+      bitrate: duration > 0 ? (file.size * 8) / duration : 0,
+    };
+  } finally {
+    input?.dispose();
+  }
 }
 
 /**
@@ -473,23 +515,64 @@ export async function compressVideo(
       scaledDown = dims.width < even(source.width) || dims.height < even(source.height);
     }
 
-    const blob = await encodePass(file, settings, {
-      video,
-      container,
-      width,
-      height,
-      videoBitrate,
-      trimStart,
-      trimEnd,
-      rotate,
-      frameRate,
+    const report = (percent: number) =>
+      onProgress({
+        percent: targetBytes && passes > 1 ? Math.round(((passes - 1 + percent / 100) / MAX_PASSES) * 100) : percent,
+      });
 
-      signal,
-      onProgress: (percent) =>
-        onProgress({
-          percent: targetBytes && passes > 1 ? Math.round(((passes - 1 + percent / 100) / MAX_PASSES) * 100) : percent,
-        }),
-    });
+    let blob: Blob;
+    try {
+      if (!hasWebCodecs()) throw new UndecodableVideoError();
+      blob = await encodePass(file, settings, {
+        video,
+        container,
+        width,
+        height,
+        videoBitrate,
+        trimStart,
+        trimEnd,
+        rotate,
+        frameRate,
+        signal,
+        onProgress: report,
+      });
+    } catch (error) {
+      if (signal.aborted) throw new CancelledError();
+      if (!(error instanceof UndecodableVideoError)) throw error;
+      // The browser cannot decode this codec in any engine (HEVC, AV1,
+      // ...). FFmpeg.wasm decodes it itself and writes MP4 H.264 + AAC.
+      const { transcodeWithFfmpeg } = await import('./ffmpegFallback');
+      blob = await transcodeWithFfmpeg(
+        file,
+        {
+          width,
+          height,
+          quality: settings.quality,
+          videoBitrate,
+          audio: settings.audio === 'none' ? 'none' : 'aac',
+          audioBitrateKbps: settings.audioBitrate,
+          trimStart,
+          trimDuration: trimEnd > trimStart ? trimEnd - trimStart : undefined,
+          rotate,
+          frameRate,
+          stripMetadata: settings.stripMetadata,
+        },
+        report,
+        signal,
+      );
+      await assertOutputHasVideo(blob);
+      return {
+        blob,
+        width,
+        height,
+        duration: effectiveDuration,
+        passes,
+        scaledDown,
+        fits: targetBytes ? blob.size <= targetBytes : undefined,
+        format: 'mp4',
+        usedFallback: true,
+      };
+    }
 
     last = { blob, width, height, duration: effectiveDuration, passes, scaledDown };
 
@@ -599,15 +682,11 @@ async function encodePass(
     const bad = conversion.discardedTracks.find(
       (d) => d.reason === 'undecodable_source_codec' || d.reason === 'unknown_source_codec',
     );
-    if (bad) {
-      throw new Error(
-        'مرورگر شما نمی‌تواند کدک این ویدیو را بخواند. فایل را به MP4 (H.264) تبدیل کنید و دوباره امتحان کنید.',
-      );
-    }
+    if (bad) throw new UndecodableVideoError();
     throw new Error('این ویدیو با تنظیمات انتخاب‌شده تبدیل نمی‌شود.');
   }
   if (!conversionHasVideoTrack(conversion)) {
-    throw new Error(VIDEO_TRACK_DROPPED_ERROR);
+    throw new UndecodableVideoError();
   }
 
   conversion.onProgress = (progress: number) => opts.onProgress(Math.round(progress * 100));
@@ -647,7 +726,7 @@ export function conversionHasVideoTrack(conversion: Pick<Conversion, 'utilizedTr
 }
 
 const VIDEO_TRACK_DROPPED_ERROR =
-  'مرورگر شما نمی‌تواند کدک ویدیوی این فایل را بخواند و خروجی فقط صدا می‌شد؛ برای جلوگیری از فایل خراب متوقف شد. فایل را به MP4 (H.264) تبدیل کنید و دوباره امتحان کنید.';
+  'خروجی ترک ویدیو نداشت و برای جلوگیری از فایل خراب (فقط صدا) متوقف شد. تنظیمات دیگری را امتحان کنید.';
 
 /** Re-open the finished blob and confirm a real video track survived muxing. */
 async function assertOutputHasVideo(blob: Blob): Promise<void> {

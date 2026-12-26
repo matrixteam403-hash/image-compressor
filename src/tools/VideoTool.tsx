@@ -328,10 +328,8 @@ export default function VideoTool() {
 
   async function startAll() {
     if (running) return;
-    if (!hasWebCodecs() || !caps?.supported) {
-      toast.err('مرورگر شما از فشرده‌سازی ویدیو پشتیبانی نمی‌کند. از Chrome، Edge یا Safari 16.4 به بعد استفاده کنید.');
-      return;
-    }
+    // No WebCodecs is not a dead end any more: compressVideo falls back to
+    // ffmpeg.wasm, which decodes and encodes by itself.
     const queue = pendingJobs();
     if (queue.length === 0) {
       toast.info('ویدیویی برای فشرده‌سازی نیست.');
@@ -371,10 +369,17 @@ export default function VideoTool() {
           });
           continue;
         }
-        const { result, settings: used, note } = await encodeWithFallback(queued, info, controller.signal);
+        const { result, settings: used, note: attemptNote } = await encodeWithFallback(
+          queued,
+          info,
+          controller.signal,
+        );
         // The file left the list while it was encoding; drop the result.
         if (droppedRef.current.has(queued.id)) continue;
         const url = URL.createObjectURL(result.blob);
+        const note = result.usedFallback
+          ? 'کدک این ویدیو را مرورگر نمی‌خواند؛ با FFmpeg به MP4 (H.264) تبدیل شد.'
+          : attemptNote;
         if (note) toast.info(note);
         summary.done++;
         summary.before += queued.file.size;
@@ -391,7 +396,7 @@ export default function VideoTool() {
             fits: result.fits,
             scaledDown: result.scaledDown,
             targetMB: used.targetMB ?? null,
-            format: used.format,
+            format: result.format ?? used.format,
             note,
           },
         });
@@ -984,9 +989,8 @@ export default function VideoTool() {
         <div className="note" style={{ marginBottom: 16 }}>
           <AlertTriangle size={17} />
           <span>
-            مرورگر شما از WebCodecs پشتیبانی نمی‌کند. برای فشرده‌سازی ویدیو از <strong>Chrome</strong>،{' '}
-            <strong>Edge</strong> یا <strong>Safari 16.4</strong> به بعد استفاده کنید. ابزارهای تصویر و متادیتا در همین
-            مرورگر کار می‌کنند.
+            مرورگر شما از WebCodecs پشتیبانی نمی‌کند؛ فشرده‌سازی با <strong>FFmpeg</strong> داخل خود مرورگر انجام
+            می‌شود و ممکن است کندتر باشد. خروجی MP4 (H.264) خواهد بود.
           </span>
         </div>
       )}
