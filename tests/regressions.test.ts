@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { compressImage } from '../src/tools/image/engine';
 import { analyzeJpeg, stripJpeg, stripPng } from '../src/tools/metadata/engine';
-import { fitDimensions, readVideoTags, stripVideoMetadata } from '../src/tools/video/engine';
+import { conversionHasVideoTrack, fitDimensions, readVideoTags, stripVideoMetadata } from '../src/tools/video/engine';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -94,6 +94,17 @@ describe('metadata cleaner regressions', () => {
     expect(types).toContain('ABCD');
     expect(types).not.toContain('tEXt');
     expect(types).toContain('IDAT');
+  });
+});
+
+describe('video track survival', () => {
+  it('rejects an audio-only conversion instead of delivering a song-like file', () => {
+    const audioOnly = { utilizedTracks: [{ isVideoTrack: () => false }] };
+    const withVideo = { utilizedTracks: [{ isVideoTrack: () => false }, { isVideoTrack: () => true }] };
+    // @ts-expect-error minimal track doubles for the guard
+    expect(conversionHasVideoTrack(audioOnly)).toBe(false);
+    // @ts-expect-error minimal track doubles for the guard
+    expect(conversionHasVideoTrack(withVideo)).toBe(true);
   });
 });
 
