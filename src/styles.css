@@ -2192,3 +2192,34 @@ input[type='range']::-moz-range-thumb {
     scroll-behavior: auto !important;
   }
 }
+
+/* ==========================================================
+   Design pass 2026-12-29: fewer frames, edge-to-edge mobile.
+   Panels separate by tone instead of a 1px outline; inner
+   dividers are softer. The dashed drop zone stays: it is the
+   affordance, not decoration.
+   ========================================================== */
+.panel,
+.guide,
+.switcher {
+  border: 0;
+}
+.highlight {
+  border-color: transparent;
+  background: rgba(255, 255, 255, 0.035);
+}
+.panel-head,
+.settings-footer {
+  border-color: rgba(255, 255, 255, 0.05);
+}
+@media (max-width: 640px) {
+  .panel.settings,
+  .guide {
+    margin-inline: -15px;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .panel.settings .settings-footer {
+    border-radius: 0;
+  }
+}
