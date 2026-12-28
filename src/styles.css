@@ -924,6 +924,24 @@ input[type='range']::-moz-range-thumb {
   object-fit: cover;
 }
 
+/* The compressed picture fades in over the source thumbnail. */
+.job-thumb .thumb-after {
+  position: absolute;
+  inset: 0;
+  animation: thumb-cross 420ms var(--ease-out) both;
+}
+
+@keyframes thumb-cross {
+  from {
+    opacity: 0;
+    transform: scale(1.08);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 .job-thumb .kind {
   position: absolute;
   bottom: 3px;

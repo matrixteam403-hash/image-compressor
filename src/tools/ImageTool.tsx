@@ -77,8 +77,9 @@ interface Job {
     height: number;
     mime: string;
     keptOriginal: boolean;
-    keptReason?: 'gif' | 'smaller';
+    keptReason?: 'gif' | 'apng' | 'smaller';
     gifFrames?: number;
+    apngFrames?: number;
   };
 }
 
@@ -86,6 +87,21 @@ function errorText(error: unknown): string {
   const message = error instanceof Error ? error.message : 'فشرده‌سازی ناموفق بود.';
   if (/createImageBitmap|decode|source image/i.test(message)) return 'این تصویر خوانده نشد. فایل سالم است؟';
   return message;
+}
+
+/** Why a file came back unchanged, in words that name the frame count. */
+function keptText(result: NonNullable<Job['result']>): string {
+  if (result.keptReason === 'gif') {
+    return result.gifFrames && result.gifFrames > 1
+      ? `GIF متحرک (${toFa(result.gifFrames)} فریم) دست‌نخورده ماند`
+      : 'GIF دست‌نخورده ماند';
+  }
+  if (result.keptReason === 'apng') {
+    return result.apngFrames && result.apngFrames > 1
+      ? `APNG متحرک (${toFa(result.apngFrames)} فریم) دست‌نخورده ماند`
+      : 'APNG دست‌نخورده ماند';
+  }
+  return 'فایل اصلی کوچک‌تر بود؛ اصل حفظ شد';
 }
 
 export default function ImageTool() {
@@ -156,6 +172,7 @@ export default function ImageTool() {
               keptOriginal: result.keptOriginal,
               keptReason: result.keptReason,
               gifFrames: result.gifFrames,
+              apngFrames: result.apngFrames,
             },
           });
         } catch (error) {
@@ -442,6 +459,10 @@ export default function ImageTool() {
                           style={{ cursor: done ? 'pointer' : 'default' }}
                         >
                           <img src={job.url} alt="" loading="lazy" />
+                          {done && !job.result!.keptOriginal && (
+                            // Show what the user will download, faded in over the source.
+                            <img className="thumb-after" src={job.result!.url} alt="" />
+                          )}
                         </button>
 
                         <div className="job-main">
@@ -462,13 +483,7 @@ export default function ImageTool() {
                                 )}
                                 <span className="badge">{job.result!.mime.replace('image/', '').toUpperCase()}</span>
                                 {job.result!.keptOriginal && (
-                                  <span className="warn">
-                                    {job.result!.keptReason === 'gif'
-                                      ? job.result!.gifFrames && job.result!.gifFrames > 1
-                                        ? `GIF متحرک (${toFa(job.result!.gifFrames)} فریم) دست‌نخورده ماند`
-                                        : 'GIF دست‌نخورده ماند'
-                                      : 'فایل اصلی کوچک‌تر بود؛ اصل حفظ شد'}
-                                  </span>
+                                  <span className="warn">{keptText(job.result!)}</span>
                                 )}
                               </>
                             )}
