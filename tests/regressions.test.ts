@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFile } from 'node:fs/promises';
-import { compressImage } from '../src/tools/image/engine';
+import { compressImage, readApngInfo } from '../src/tools/image/engine';
 import { analyzeJpeg, stripJpeg, stripPng } from '../src/tools/metadata/engine';
 import { conversionHasVideoTrack, fitDimensions, readVideoTags, stripVideoMetadata } from '../src/tools/video/engine';
 import { buildFfmpegArgs, fallbackInputName } from '../src/tools/video/ffmpegArgs';
@@ -173,5 +173,29 @@ describe('ffmpeg.wasm fallback arguments', () => {
   it('keeps a safe extension for container probing', () => {
     expect(fallbackInputName('My Video.MKV')).toBe('input.mkv');
     expect(fallbackInputName('no-extension')).toBe('input.mp4');
+  });
+});
+
+describe('APNG detection', () => {
+  /** Signature + IHDR + an optional acTL chunk, enough to walk the blocks. */
+  function pngBytes(acTlFrames?: number): Uint8Array {
+    const chunk = (type: string, data: number[]) => {
+      // Length, type, data and a CRC the walker skips.
+      const out = [0, 0, 0, data.length, ...[...type].map((c) => c.charCodeAt(0)), ...data, 0, 0, 0, 0];
+      return out;
+    };
+    const ihdr = chunk('IHDR', [0, 0, 0, 16, 0, 0, 0, 16, 8, 6, 0, 0, 0]);
+    const acTl = acTlFrames === undefined ? [] : chunk('acTL', [0, 0, 0, acTlFrames, 0, 0, 0, 0]);
+    const idat = chunk('IDAT', [0]);
+    return new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...ihdr, ...acTl, ...idat]);
+  }
+
+  it('reads the frame count of an animated PNG', () => {
+    expect(readApngInfo(pngBytes(6))).toEqual({ frames: 6 });
+  });
+
+  it('treats a still PNG as still', () => {
+    expect(readApngInfo(pngBytes())).toBeNull();
+    expect(readApngInfo(pngBytes(1))).toBeNull();
   });
 });

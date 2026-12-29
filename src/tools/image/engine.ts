@@ -14,10 +14,12 @@ export interface CompressedImage {
   mime: string;
   /** The untouched original is returned instead of an encoded file. */
   keptOriginal: boolean;
-  /** Why the original came back: an animated GIF, or a smaller source file. */
-  keptReason?: 'gif' | 'smaller';
+  /** Why the original came back: an animated PNG or GIF, or a smaller source file. */
+  keptReason?: 'gif' | 'apng' | 'smaller';
   /** Frames found in a GIF, so a still GIF is not called animated. */
   gifFrames?: number;
+  /** Frames the APNG control block promises; the canvas keeps only the first. */
+  apngFrames?: number;
 }
 
 export const DEFAULT_IMAGE_SETTINGS: ImageSettings = {
@@ -105,7 +107,7 @@ export function countGifFrames(buf: Uint8Array): number {
   return frames;
 }
 
-async function keepOriginal(file: File, reason: 'gif' | 'smaller'): Promise<CompressedImage> {
+async function keepOriginal(file: File, reason: 'gif' | 'apng' | 'smaller'): Promise<CompressedImage> {
   const bitmap = await createImageBitmap(file).catch(() => null);
   const width = bitmap?.width ?? 0;
   const height = bitmap?.height ?? 0;
@@ -123,12 +125,43 @@ function canvasToBlob(canvas: HTMLCanvasElement, mime: string, quality: number):
   });
 }
 
+/**
+ * Read the APNG control block (acTL) that sits before the first IDAT chunk.
+ * A plain PNG has none, so this tells an animation from a still picture.
+ */
+export function readApngInfo(buf: Uint8Array): { frames: number } | null {
+  if (buf.length < 20) return null;
+  const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  let i = 8;
+  while (i + 12 <= buf.length) {
+    const length = view.getUint32(i);
+    const type = String.fromCharCode(buf[i + 4], buf[i + 5], buf[i + 6], buf[i + 7]);
+    // Image data comes first for a still PNG, so no acTL means no animation.
+    if (type === 'IDAT' || type === 'IEND') return null;
+    if (type === 'acTL' && length >= 8 && i + 16 <= buf.length) {
+      const frames = view.getUint32(i + 8);
+      if (frames > 1) return { frames };
+      return null;
+    }
+    i += 12 + length;
+  }
+  return null;
+}
+
 export async function compressImage(file: File, settings: ImageSettings): Promise<CompressedImage> {
-  // A canvas keeps only the first GIF frame, so a GIF is left untouched.
+  // A canvas keeps only the first frame, so an animation is left untouched.
   if (file.type === 'image/gif' || /\.gif$/i.test(file.name)) {
     const kept = await keepOriginal(file, 'gif');
     const bytes = new Uint8Array(await file.arrayBuffer());
     return { ...kept, gifFrames: countGifFrames(bytes) };
+  }
+  if (file.type === 'image/png' || /\.png$/i.test(file.name)) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const apng = readApngInfo(bytes);
+    if (apng) {
+      const kept = await keepOriginal(file, 'apng');
+      return { ...kept, apngFrames: apng.frames };
+    }
   }
   const bitmap = await createImageBitmap(file);
   try {
