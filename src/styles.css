@@ -89,6 +89,16 @@ svg {
   display: block;
 }
 
+/* Visible keyboard focus for buttons, links and custom controls. */
+button:focus-visible,
+a:focus-visible,
+[role='button']:focus-visible,
+[tabindex]:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--orange-2);
+  outline-offset: 2px;
+}
+
 /* ---------- App shell ---------- */
 .app {
   position: relative;
