@@ -2251,3 +2251,24 @@ input[type='range']::-moz-range-thumb {
     border-radius: 0;
   }
 }
+
+/* Skip link: visible only when focused by keyboard */
+.skip-link {
+  position: absolute;
+  inset-inline-start: 12px;
+  top: -48px;
+  z-index: 1000;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: #fff;
+  color: #111;
+  font-weight: 600;
+  text-decoration: none;
+  transition: top 0.15s ease;
+}
+.skip-link:focus {
+  top: 12px;
+}
+.main:focus {
+  outline: none;
+}

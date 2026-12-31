@@ -64,7 +64,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="main">
+      <main className="main" id="main" tabIndex={-1}>
         <div className="shell">
           <section className="hero">
             <span className="eyebrow">
