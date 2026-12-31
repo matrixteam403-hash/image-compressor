@@ -43,6 +43,7 @@ interface Job {
     blob: Blob;
     url: string;
     verified: boolean | null;
+    keptOriginal: boolean;
   };
 }
 
@@ -108,6 +109,7 @@ export default function MetadataTool() {
     const generation = generationRef.current;
     let cleaned = 0;
     let verifiedCount = 0;
+    let keptCount = 0;
 
     for (const job of queue) {
       if (droppedRef.current.has(job.id)) continue;
@@ -124,7 +126,8 @@ export default function MetadataTool() {
 
         cleaned++;
         if (verified === true) verifiedCount++;
-        update(job.id, { status: 'done', percent: 100, result: { blob: result.blob, url, verified } });
+        if (result.keptOriginal) keptCount++;
+        update(job.id, { status: 'done', percent: 100, result: { blob: result.blob, url, verified, keptOriginal: result.keptOriginal } });
       } catch (error) {
         update(job.id, {
           status: 'error',
@@ -135,10 +138,11 @@ export default function MetadataTool() {
     }
     setRunning(false);
     if (cleaned > 0 && generationRef.current === generation) {
+      const keptNote = keptCount > 0 ? ` ${toFa(keptCount)} فایل بدون تغییر ماند.` : '';
       toast.ok(
         verifiedCount === cleaned
-          ? `${toFa(cleaned)} فایل تمیز و دوباره بررسی شد؛ متادیتایی پیدا نشد.`
-          : `${toFa(cleaned)} فایل پردازش شد؛ ${toFa(verifiedCount)} فایل تأیید شد و ${toFa(cleaned - verifiedCount)} فایل نیاز به بازبینی دارد.`,
+          ? `${toFa(cleaned)} فایل تمیز و دوباره بررسی شد؛ متادیتایی پیدا نشد.${keptNote}`
+          : `${toFa(cleaned)} فایل پردازش شد؛ ${toFa(verifiedCount)} فایل تأیید شد و ${toFa(cleaned - verifiedCount)} فایل نیاز به بازبینی دارد.${keptNote}`,
       );
     }
   }
@@ -178,9 +182,13 @@ export default function MetadataTool() {
       name: cleanName(job, job.result!.blob),
       data: job.result!.blob,
     }));
-    const zip = await makeZip(entries, 'ember-clean');
-    downloadBlob(zip, 'ember-clean.zip');
-    toast.ok(`${toFa(done.length)} فایل تمیز در یک ZIP دانلود شد.`);
+    try {
+      const zip = await makeZip(entries, 'ember-clean');
+      downloadBlob(zip, 'ember-clean.zip');
+      toast.ok(`${toFa(done.length)} فایل تمیز در یک ZIP دانلود شد.`);
+    } catch {
+      toast.err('ساخت فایل ZIP ناموفق بود. فایل‌ها را تکی دانلود کن.');
+    }
   }
 
   const ready = jobs.filter((j) => j.status === 'ready').length;
@@ -374,8 +382,12 @@ export default function MetadataTool() {
                             )}
                             {job.status === 'done' && (
                               <span className="meta-tag clean">
-                                {job.result?.verified === false
+                                {job.result?.keptOriginal && report && report.findings.length > 0
+                                  ? 'فایل اصلی حفظ شد؛ متادیتا پاک نشد'
+                                  : job.result?.verified === false
                                   ? 'پس از پاک‌سازی هنوز متادیتا پیدا شد'
+                                  : job.result?.keptOriginal
+                                  ? 'متادیتایی برای حذف نبود؛ فایل اصلی حفظ شد'
                                   : report && report.findings.length > 0
                                   ? `${toFa(report.findings.length)} مورد پاک شد`
                                   : 'بازبینی و تمیز شد'}
@@ -441,7 +453,7 @@ export default function MetadataTool() {
                   'برای عکس، کیفیت پیکسل‌ها دست‌نخورده می‌ماند؛ فقط بلوک‌های اضافه حذف می‌شوند.',
                   'برای ویدیو، فقط متادیتای کانتینر (زمان، سازنده، برچسب) حذف می‌شود.',
                   'اگر «متادیتای اضافه پیدا نشد» دیدی، فایل از قبل تمیز است.',
-                  'پاک‌سازی ICC رنگ‌ها را در بعضی نمایشگرها کمی عوض می‌کند؛ این عمدی است.',
+                  'در JPEG پروفایل رنگ ICC و تنظیم رنگ Adobe حفظ می‌شود تا رنگ عکس عوض نشود؛ فقط متادیتای شخصی حذف می‌شود.',
                   'برای ارسال به دیگران، اول این تب و بعد فشرده‌سازی را استفاده کن.',
                 ]}
               />

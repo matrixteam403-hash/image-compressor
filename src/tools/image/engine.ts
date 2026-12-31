@@ -31,8 +31,11 @@ export const DEFAULT_IMAGE_SETTINGS: ImageSettings = {
 
 export function isImageFile(file: File): boolean {
   if (/^image\/(jpeg|jpg|png|webp|avif|gif)$/i.test(file.type)) return true;
-  // Some browsers hand over an empty type for AVIF/WebP files.
-  return /^(jpe?g|png|webp|avif|gif)$/i.test(file.name.split('.').pop() ?? '');
+  // Some browsers hand over an empty type for AVIF/WebP files. A file literally
+  // named ".png" has no base name and is not accepted on extension alone.
+  const dot = file.name.lastIndexOf('.');
+  if (dot <= 0 || !file.name.slice(0, dot).replace(/\./g, '').trim()) return false;
+  return /^(jpe?g|png|webp|avif|gif)$/i.test(file.name.slice(dot + 1));
 }
 
 export const IMAGE_QUALITY_PRESETS = [
@@ -94,6 +97,7 @@ export function countGifFrames(buf: Uint8Array): number {
       continue;
     }
     if (b === 0x2c) {
+      if (i + 10 > buf.length) break;
       frames++;
       const flags = buf[i + 9];
       let p = i + 10;
@@ -107,8 +111,22 @@ export function countGifFrames(buf: Uint8Array): number {
   return frames;
 }
 
+/**
+ * Decode with EXIF orientation applied. The spec default is `from-image` in
+ * modern engines, but older Safari differed, so portrait phone photos could
+ * come out rotated (and width/height swapped vs. the preview). Engines that
+ * reject the options bag fall back to a plain decode.
+ */
+export async function decodeBitmap(file: File): Promise<ImageBitmap> {
+  try {
+    return await createImageBitmap(file, { imageOrientation: 'from-image' });
+  } catch {
+    return createImageBitmap(file);
+  }
+}
+
 async function keepOriginal(file: File, reason: 'gif' | 'apng' | 'smaller'): Promise<CompressedImage> {
-  const bitmap = await createImageBitmap(file).catch(() => null);
+  const bitmap = await decodeBitmap(file).catch(() => null);
   const width = bitmap?.width ?? 0;
   const height = bitmap?.height ?? 0;
   bitmap?.close();
@@ -163,7 +181,7 @@ export async function compressImage(file: File, settings: ImageSettings): Promis
       return { ...kept, apngFrames: apng.frames };
     }
   }
-  const bitmap = await createImageBitmap(file);
+  const bitmap = await decodeBitmap(file);
   try {
     const maxW = settings.maxWidth > 0 ? settings.maxWidth : Infinity;
     const maxH = settings.maxHeight > 0 ? settings.maxHeight : Infinity;
@@ -193,7 +211,11 @@ export async function compressImage(file: File, settings: ImageSettings): Promis
       }
       ctx.drawImage(bitmap, 0, 0, width, height);
       const blob = await canvasToBlob(canvas, mime, settings.quality);
-      if (!best || blob.size < best.blob.size) best = { blob, mime };
+      // A browser without WebP encoding silently returns PNG bytes for a
+      // WebP request. Trust the blob's own type, so the recorded mime (and
+      // the download extension derived from it) matches the actual bytes.
+      const actualMime = blob.type || mime;
+      if (!best || blob.size < best.blob.size) best = { blob, mime: actualMime };
     }
 
     const chosen = best!;

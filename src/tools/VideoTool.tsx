@@ -466,9 +466,13 @@ export default function VideoTool() {
       name: `${baseName(job.file.name)}-ember.${outputExtension(job.result!.format)}`,
       data: job.result!.blob,
     }));
-    const zip = await makeZip(entries, 'ember-videos');
-    downloadBlob(zip, 'ember-videos.zip');
-    toast.ok(`${toFa(done.length)} ویدیو در یک فایل ZIP دانلود شد.`);
+    try {
+      const zip = await makeZip(entries, 'ember-videos');
+      downloadBlob(zip, 'ember-videos.zip');
+      toast.ok(`${toFa(done.length)} ویدیو در یک فایل ZIP دانلود شد.`);
+    } catch {
+      toast.err('ساخت فایل ZIP ناموفق بود. ویدیوها را تکی دانلود کن.');
+    }
   }
 
   const doneJobs = jobs.filter((j) => j.status === 'done' && j.result);
