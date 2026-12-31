@@ -13,7 +13,7 @@ export function clamp(value: number, min: number, max: number): number {
 
 export function formatBytes(bytes: number, digits = 1): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return toFa('0 B');
-  const units = ['B', 'KB', 'MB', 'GB'];
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
   const i = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
   const value = bytes / Math.pow(1024, i);
   const fixed = i === 0 ? 0 : value >= 100 ? 0 : digits;
@@ -47,7 +47,15 @@ export function extension(name: string): string {
 }
 
 export function safeFileName(name: string): string {
-  return name.replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim();
+  const cleaned = name
+    .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim()
+    // Windows strips trailing dots/spaces, which can collide or empty a name.
+    .replace(/[. ]+$/, '');
+  // '', '..' and friends must never reach a download or a ZIP entry.
+  if (!cleaned || /^[-.]+$/.test(cleaned)) return 'file';
+  return cleaned;
 }
 
 export function downloadBlob(blob: Blob, filename: string): void {

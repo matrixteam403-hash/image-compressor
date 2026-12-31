@@ -117,8 +117,10 @@ export default function ImageTool() {
   const filesRef = useRef<HTMLInputElement>(null);
   /** Files the user removed or cleared, so a running queue can skip them. */
   const droppedRef = useRef<Set<string>>(new Set());
-  /** Bumped by a clear, so an old queue stays quiet at the end. */
+  /** Bumped by a clear or re-apply, so a stale queue never publishes results. */
   const generationRef = useRef(0);
+  /** Live result object URL per job, so an overwritten result is revoked. */
+  const resultUrlsRef = useRef<Map<string, string>>(new Map());
 
   useEffect(() => {
     settingsRef.current = settings;
@@ -130,7 +132,7 @@ export default function ImageTool() {
   useEffect(() => {
     function onPaste(event: ClipboardEvent) {
       const panel = document.getElementById('tool-image');
-      if (!panel || panel.offsetParent === null) return;
+      if (!panel || (panel as HTMLElement).style.display === 'none') return;
       const pasted = Array.from(event.clipboardData?.files ?? []);
       if (pasted.length === 0) return;
       event.preventDefault();
@@ -146,17 +148,24 @@ export default function ImageTool() {
   }
 
   function queue(list: Job[]) {
+    // Capture the generation now, not when the chain reaches this batch: a
+    // re-apply or clear in between must make this batch stale.
+    const generation = generationRef.current;
+    const isStale = () => generationRef.current !== generation;
     chainRef.current = chainRef.current.then(async () => {
-      const generation = generationRef.current;
       const summary = { done: 0, saved: 0, before: 0 };
       for (const job of list) {
-        if (droppedRef.current.has(job.id)) continue;
+        if (droppedRef.current.has(job.id) || isStale()) continue;
         update(job.id, { status: 'running', percent: 0, error: undefined });
         try {
           const result = await compressImage(job.file, settingsRef.current);
-          // The file left the list while it was encoding; drop the result.
-          if (droppedRef.current.has(job.id)) continue;
+          // The file left the list, or a newer batch superseded this one
+          // while it was encoding; never publish the stale result.
+          if (droppedRef.current.has(job.id) || isStale()) continue;
           const url = URL.createObjectURL(result.blob);
+          const previousUrl = resultUrlsRef.current.get(job.id);
+          if (previousUrl && previousUrl !== url) URL.revokeObjectURL(previousUrl);
+          resultUrlsRef.current.set(job.id, url);
           summary.done++;
           summary.before += job.file.size;
           summary.saved += Math.max(0, job.file.size - result.blob.size);
@@ -176,7 +185,9 @@ export default function ImageTool() {
             },
           });
         } catch (error) {
-          update(job.id, { status: 'error', percent: 0, error: errorText(error) });
+          if (!droppedRef.current.has(job.id) && !isStale()) {
+            update(job.id, { status: 'error', percent: 0, error: errorText(error) });
+          }
         }
       }
       if (summary.done > 0 && generationRef.current === generation) {
@@ -206,8 +217,11 @@ export default function ImageTool() {
   }
 
   function reapplyAll() {
+    // Invalidate any batch still encoding with the old settings.
+    generationRef.current++;
     for (const job of jobs) {
       if (job.result) URL.revokeObjectURL(job.result.url);
+      resultUrlsRef.current.delete(job.id);
     }
     const all = jobs.map((job) => ({ ...job, result: undefined }));
     setJobs((prev) => prev.map((job) => ({ ...job, status: 'ready', result: undefined, error: undefined })));
@@ -223,6 +237,7 @@ export default function ImageTool() {
       if (job) {
         URL.revokeObjectURL(job.url);
         if (job.result) URL.revokeObjectURL(job.result.url);
+        resultUrlsRef.current.delete(id);
       }
       return prev.filter((j) => j.id !== id);
     });
@@ -235,9 +250,10 @@ export default function ImageTool() {
       droppedRef.current.add(job.id);
       URL.revokeObjectURL(job.url);
       if (job.result) URL.revokeObjectURL(job.result.url);
+      resultUrlsRef.current.delete(job.id);
     }
     setJobs([]);
-    if (busy) toast.info('فشرده‌سازی متوقف شد.');
+    if (busy) toast.info('فشرده‌سازی در پس‌زمینه تمام می‌شود، ولی نتیجه‌اش دور ریخته می‌شود.');
   }
 
   function downloadJob(job: Job) {
@@ -254,9 +270,13 @@ export default function ImageTool() {
       name: `${baseName(job.file.name)}-ember.${outputExtension(job.result!.mime)}`,
       data: job.result!.blob,
     }));
-    const zip = await makeZip(entries, 'ember-images');
-    downloadBlob(zip, 'ember-images.zip');
-    toast.ok(`${toFa(done.length)} تصویر در یک فایل ZIP دانلود شد.`);
+    try {
+      const zip = await makeZip(entries, 'ember-images');
+      downloadBlob(zip, 'ember-images.zip');
+      toast.ok(`${toFa(done.length)} تصویر در یک فایل ZIP دانلود شد.`);
+    } catch {
+      toast.err('ساخت فایل ZIP ناموفق بود. تصاویر را تکی دانلود کن.');
+    }
   }
 
   const doneJobs = jobs.filter((j) => j.status === 'done' && j.result);
