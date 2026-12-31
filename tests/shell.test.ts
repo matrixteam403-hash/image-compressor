@@ -18,6 +18,12 @@ describe('app shell', () => {
     expect(existsSync(join(root, 'public', 'sw.js'))).toBe(true);
   });
 
+  it('offers a keyboard skip link that targets the main landmark', () => {
+    expect(html).toContain('href="#main"');
+    const app = readFileSync(join(root, 'src', 'App.tsx'), 'utf8');
+    expect(app).toMatch(/<main[^>]*id="main"/);
+  });
+
   it('generates unique ids', () => {
     const ids = new Set(Array.from({ length: 200 }, () => uid()));
     expect(ids.size).toBe(200);
