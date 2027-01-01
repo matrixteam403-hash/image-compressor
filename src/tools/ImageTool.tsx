@@ -475,6 +475,7 @@ export default function ImageTool() {
                           type="button"
                           className="job-thumb"
                           title={done ? 'مقایسه' : undefined}
+                          aria-label={done ? `مقایسه قبل و بعد: ${job.file.name}` : `پیش‌نمایش: ${job.file.name}`}
                           onClick={() => done && setCompareId(job.id)}
                           style={{ cursor: done ? 'pointer' : 'default' }}
                         >
