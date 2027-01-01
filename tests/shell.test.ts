@@ -29,3 +29,13 @@ describe('app shell', () => {
     expect(ids.size).toBe(200);
   });
 });
+
+describe('accessibility of job thumbnails', () => {
+  for (const file of ['ImageTool.tsx', 'VideoTool.tsx']) {
+    it(`${file}: the thumbnail button has an accessible name`, () => {
+      const src = readFileSync(join(root, 'src', 'tools', file), 'utf8');
+      const block = src.slice(src.indexOf('className="job-thumb"'));
+      expect(block.slice(0, 400)).toContain('aria-label=');
+    });
+  }
+});
